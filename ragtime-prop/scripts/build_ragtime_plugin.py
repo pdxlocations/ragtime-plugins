@@ -21,6 +21,11 @@ def build(output=None, windows=False):
     out = output or ROOT / 'dist' / ('ragtime-prop-' + manifest['version'] + '-' + suffix + '.zip')
     out.parent.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(out, 'w', zipfile.ZIP_DEFLATED, compresslevel=9) as archive:
+        readme = zipfile.ZipInfo('ragtime-prop/README.md', (2026, 1, 1, 0, 0, 0))
+        readme.external_attr = 0o100644 << 16
+        readme_text = (ROOT / 'README.md').read_text().replace('(../LICENSE)', '(LICENSE)')
+        readme_text = readme_text.replace('(integrations/ragtime/THIRD_PARTY_NOTICES.md)', '(THIRD_PARTY_NOTICES.md)')
+        archive.writestr(readme, readme_text.encode(), compress_type=zipfile.ZIP_DEFLATED)
         for path in sorted(PLUGIN.rglob('*')):
             relative = path.relative_to(PLUGIN)
             if path.is_symlink():

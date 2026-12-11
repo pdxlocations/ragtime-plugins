@@ -193,3 +193,17 @@ with the plugin. The upstream model source is https://github.com/arodland/prop.
 The vendored Ragtime Python SDK retains its upstream MIT license in
 `integrations/ragtime/LICENSE-RAGTIME-SDK`. SVG rasterization uses
 `resvg-py`: https://pypi.org/project/resvg_py/.
+
+## License
+
+Original Ragtime Prop code and documentation are licensed under the
+[MIT License](../LICENSE), copyright 2026 Ben Lipsey (pdxlocations).
+An identical license is included in `integrations/ragtime/LICENSE` for
+standalone plugin installs.
+
+Third-party components retain their original licenses. See
+[third-party notices](integrations/ragtime/THIRD_PARTY_NOTICES.md) for the
+Ragtime SDK, resvg-py and the renderer's Rust dependencies. These notices
+and license texts are included in installable ZIPs. KC2G charts, predictions
+and upstream data are external resources and are not covered by this
+repository's MIT license.

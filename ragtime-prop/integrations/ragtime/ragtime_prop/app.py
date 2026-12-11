@@ -10,7 +10,7 @@ from .map_view import MapView
 
 TAB = 'propagation'
 APP = 0xF102  # Experimental/local app ID; no over-the-air protocol.
-VERSION = '0.1.12'
+VERSION = '0.1.13'
 INTERVAL = 900
 
 

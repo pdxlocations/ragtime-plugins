@@ -1,0 +1,65 @@
+# Ragtime Plugins
+
+Plugins for [Ragtime](https://github.com/baitisj/ragtime), maintained by
+[pdxlocations](https://github.com/pdxlocations).
+
+## Ragtime Prop
+
+[Ragtime Prop](ragtime-prop/README.md) adds a native **Propagation** tab with:
+
+- Live KC2G MUF (3000 km) and foF2/NVIS charts, with pan, zoom and a home marker.
+- Great-circle paths, point-to-point Path MUF, distance and initial bearing.
+- Reference-segment MUF predictions on paths longer than 3000 km.
+- Station overlays, age filters and layer controls.
+- **Ragtime Prop → Show path MUF** in station and Recent work right-click menus.
+
+The plugin uses Ragtime's existing plugin API; it requires no host changes.
+The API does not expose the full heard list. Station locations come from globe
+selections, manually entered grids or located messages received by this plugin.
+Selecting or entering a location does not count as hearing that station.
+
+Charts and predictions require internet access and are estimates of propagation.
+The plugin does not transmit, tune the radio or send charts over the air.
+
+## Install
+
+Use a ZIP built for your Ragtime launcher's OS and architecture, or prepare a
+source checkout with Python 3.10 or newer:
+
+```sh
+cd ragtime-prop
+python3 scripts/setup_plugin.py
+```
+
+In **Ragtime → Settings → Plugins → Install plugin…**, select the prepared
+`ragtime-prop/integrations/ragtime/plugin.json` from the repository root, or an
+installable ZIP. Enable **Ragtime Prop**.
+
+See the [plugin README](ragtime-prop/README.md) for controls, platform requirements,
+station-location limitations and chart attribution.
+
+## Development
+
+```sh
+cd ragtime-prop
+python3 -m unittest discover -s tests -v
+python3 scripts/build_ragtime_plugin.py
+```
+
+ZIPs are written to `ragtime-prop/dist/`. Run setup before packaging to bundle
+the native renderer. Build separately on each target OS and architecture.
+The tests use a simulated Ragtime host; they do not require a radio or network.
+
+The current plugin uses experimental app ID `0xF102`. Obtain an assigned app ID
+before a public release, as described in Ragtime's protocol documentation.
+
+## License and credits
+
+Original code and documentation in this repository are available under the
+[MIT License](LICENSE), copyright 2026 Ben Lipsey (pdxlocations).
+Third-party code retains its original licenses; see the
+[third-party notices](ragtime-prop/integrations/ragtime/THIRD_PARTY_NOTICES.md).
+
+Charts and predictions are provided by [Andrew KC2G](https://prop.kc2g.com/),
+with upstream acknowledgments to WWROF, GIRO and INGV. The repository's MIT
+license does not grant rights to those external charts, data or services.
