@@ -1,0 +1,17 @@
+{
+  "id": "ragtime-prop",
+  "name": "Ragtime Prop",
+  "version": "0.1.7",
+  "api": 1,
+  "app": 61698,
+  "run": [
+    "python3",
+    "main.py"
+  ],
+  "start": "with_ragtime",
+  "uses": [
+    "tabs",
+    "globus"
+  ],
+  "seals": false
+}
