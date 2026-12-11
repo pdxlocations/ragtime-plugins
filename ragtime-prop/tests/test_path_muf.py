@@ -189,7 +189,8 @@ class PathTests(unittest.TestCase):
         self.plugin.has_globus = False
         self.overlay.ready()
         self.click()
-        self.assertEqual(self.jobs, [])
+        self.finish()
+        self.assertIn('Path MUF 21.5 MHz', str(self.plugin.propagation.path_lines))
         self.assertNotIn(LAYER, self.fake.globus_layers)
 
     def test_selects_nearest_hour_and_rejects_stale_or_invalid(self):

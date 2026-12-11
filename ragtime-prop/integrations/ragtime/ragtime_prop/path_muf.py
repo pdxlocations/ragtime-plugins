@@ -108,7 +108,7 @@ class PathOverlay:
                 menu_item('prop-path-clear', 'Clear MUF path')])
             self.plugin.after(INTERVAL, self.tick)
         else:
-            self.plugin.log('Path MUF requires Ragtime with the existing Globus plugin API.')
+            self.plugin.after(INTERVAL, self.tick)
 
     def clicked(self, click):
         if click.shift:
@@ -134,8 +134,6 @@ class PathOverlay:
         self.refresh(force=True)
 
     def refresh(self, force=False):
-        if not self.plugin.has_globus:
-            return
         home = globus.tidy_locator(self.plugin.locator)
         key = (home, self.call, self.remote)
         if key == self.key and self.pending:
@@ -151,7 +149,8 @@ class PathOverlay:
         self.profile_error = self.path_error = ''
         self.profile_pending = False
         if not self.call or not home or not self.remote:
-            self.plugin.globus_remove(LAYER)
+            if self.plugin.has_globus:
+                self.plugin.globus_remove(LAYER)
             self.changed(['Select a point in Globus to see its path MUF.'] if not self.call else
                          ['Path MUF unavailable: configure a valid home and destination locator.'])
             if self.call:
@@ -258,7 +257,8 @@ class PathOverlay:
         else:
             lines.append('Paths up to 3000 km use the whole-path prediction only.')
         self.changed(lines)
-        self.plugin.globus_layer(LAYER, 'Path MUF · KC2G', marks)
+        if self.plugin.has_globus:
+            self.plugin.globus_layer(LAYER, 'Path MUF · KC2G', marks)
 
     def tick(self):
         self.refresh(force=True)

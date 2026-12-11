@@ -57,6 +57,46 @@ Charts are interpolated estimates, not a guarantee of a working path.
 Read the upstream explanation for measurement age and uncertainty. The
 plugin does not transmit, tune the radio, or exchange charts over the air.
 
+## Stations and Path MUF in the Propagation tab
+
+Click the propagation map to select a destination. A station dot selects its
+stored grid square; empty map selects the grid square under the pointer. The
+tab draws the great-circle path over the chart, with Path MUF at the midpoint
+or reference-segment values on longer paths. The summary shows the Path MUF,
+prediction time, approximate distance and initial bearing. Shift-click the
+map or choose **Layers → Clear path** to clear it. Dragging still pans.
+
+**Layers** toggles station dots, station labels and the selected path. The
+adjacent age menu filters stations to **15 minutes**, **1 hour**, or **24 hours**.
+Green dots are receptions less than 15 minutes old; gold dots are older.
+Purple dots are stations selected on Globus or entered manually, with no known reception time.
+Selecting a globe dot does not mark it as recently heard. Selecting a station
+on this map also shows its known last-heard age in the summary.
+
+This uses only Ragtime's existing plugin API. It cannot read Ragtime's full
+heard list, ordinary chat traffic, or historical station positions. It learns
+locations from station dots clicked on Globus (including the Path MUF context
+menu) and from located messages delivered to this plugin's own application ID.
+Because this plugin does not transmit, those messages will normally be absent;
+globe selections are the primary way to populate the map. Globe locations are
+the clicked grid square, not a precise station position. All locations are
+shown at grid-square centres. The list is held in memory for this plugin run,
+limited to 500 stations and 24 hours; no callsign locations are guessed.
+Age filters refresh once per minute while the plugin runs.
+
+In **Recent work** or **Heard stations**, right-click a callsign and choose
+**Ragtime Prop → Show path MUF**. This opens the Propagation tab using the
+station's location already known to the plugin. If no location is known, a
+side panel lets you enter its 4- or 6-character grid; alternatively, select
+the station's dot on Globus. Entered grids are kept for this plugin run and
+do not count as receptions. Cancel clears the unresolved selection.
+The existing callsign menu supplies only the callsign, with no locator or
+reception time. Ordinary row selections are not exposed to plugins, so this
+uses the existing right-click menu without changing Ragtime.
+
+The background **MUF · 3000 km** chart and the selected **Path MUF** are
+different model predictions. The station overlay also works over foF2.
+
 ## Path MUF on Globus
 
 Click any point or station dot on Globus to draw a cyan great-circle path from your
@@ -89,7 +129,7 @@ stations or clearing the path discards late replies. An unavailable or stale
 prediction displays **MUF unavailable**, never an old value as current.
 This makes HTTPS requests only; it does not send anything over radio.
 
-The Propagation tab has a white-on-dark path summary that stays readable
+The Propagation tab shares this selection and has a white-on-dark path summary that stays readable
 regardless of globe lighting. It labels the end-to-end prediction **Path MUF**.
 Ragtime's existing Globus API fixes globe label text to dark blue and does not
 offer text colour, outlines or background plates; the tab summary avoids that

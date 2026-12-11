@@ -1,0 +1,162 @@
+"""Exercise station provenance and map selection through the existing API."""
+import math
+import time
+import unittest
+from types import SimpleNamespace
+from unittest.mock import patch
+
+import test_map_view as maps
+from ragtime_prop.app import TAB
+from ragtime_prop.path_muf import PathMUF
+from ragtime_prop.profile import Profile, Segment
+
+
+class StationOverlayTests(unittest.TestCase):
+    finish = maps.InteractionTests.finish
+    paint = maps.InteractionTests.paint
+    event = maps.InteractionTests.event
+
+    def setUp(self):
+        maps.InteractionTests.setUp(self)
+        self.tab = self.plugin.propagation
+        self.overlay = self.plugin.path_overlay
+        self.overlay.fetch = lambda *_: PathMUF(21.5, int(time.time()))
+        self.overlay.profile_fetch = lambda *_: Profile(())
+
+    def test_globe_selection_is_not_claimed_as_heard(self):
+        self.fake.globus_click(45.5, -123, station='K7TEST')
+        self.fake.pump()
+        station = self.tab.stations['K7TEST']
+        self.assertIsNone(station['heard'])
+        self.assertEqual(self.tab.visible_stations()[0]['colour'], '#c2a5ff')
+        self.assertIn('reception time unavailable', str(self.tab.path_lines))
+        self.assertEqual(self.fake.sent, [])
+
+    def test_message_provenance_age_filter_and_selection_do_not_reset_heard(self):
+        with patch('ragtime_prop.app.time.time', return_value=100000):
+            self.plugin._notification('message', {'from': 'K7TEST', 'locator': 'CN85aa', 'heard': 98000, 'data': ''})
+            self.fake.pump()
+            self.assertEqual(self.tab.visible_stations()[0]['colour'], '#ffd166')
+            self.tab.remember('K7TEST', 'CN85aa')
+            self.assertEqual(self.tab.stations['K7TEST']['heard'], 98000)
+            self.fake.control(TAB, 'age', '900')
+            self.fake.pump()
+            self.assertEqual(self.tab.visible_stations(), [])
+            self.tab.heard(SimpleNamespace(sender='BAD', locator='unknown', heard=99999))
+            self.assertNotIn('BAD', self.tab.stations)
+
+    def test_click_station_and_blank_map_and_clear(self):
+        self.tab.remember('K7TEST', 'CN85aa', time.time())
+        self.paint()
+        x, y, _ = self.view.hits[0]
+        self.event('down', x, y)
+        self.event('up', x, y)
+        self.assertEqual(self.overlay.call, 'K7TEST')
+        self.finish()
+        ops = self.paint()
+        self.assertIn('Path MUF 21.5 MHz', str(ops))
+        self.assertTrue(any(op[0] == 'lines' for op in ops))
+        self.assertIn('Last heard', str(ops))
+        self.event('down', 500, 400, shift=True)
+        self.event('up', 500, 400, shift=True)
+        self.assertEqual(self.overlay.remote, '')
+        self.event('down', 550, 400)
+        self.event('up', 550, 400)
+        self.assertTrue(self.overlay.remote)
+        self.assertNotEqual(self.overlay.call, 'K7TEST')
+        self.assertEqual(self.fake.sent, [])
+
+    def test_drag_does_not_select_and_hidden_stations_do_not_hit(self):
+        self.tab.remember('K7TEST', 'CN85aa')
+        self.paint()
+        self.event('down', 500, 400)
+        self.event('move', 550, 400)
+        self.event('up', 550, 400)
+        self.assertEqual(self.overlay.remote, '')
+        self.fake.control(TAB, 'layers', 'stations')
+        self.fake.pump()
+        self.paint()
+        self.assertEqual(self.view.hits, [])
+
+    def test_project_inverse_full_map_and_dateline(self):
+        self.view.u, self.view.v = .99, .5
+        self.paint()
+        for lat, lon in [(0, -179), (10, 179)]:
+            for x, y in self.view.positions(lat, lon):
+                actual = self.view.location(x, y)
+                self.assertAlmostEqual(actual[0], lat)
+                self.assertAlmostEqual(actual[1], lon)
+        self.fake.control(TAB, 'full-map')
+        self.fake.pump()
+        self.paint()
+        self.assertIsNone(self.view.location(0, 0))
+        for x, y in self.view.positions(0, 0):
+            self.assertAlmostEqual(self.view.location(x, y)[0], 0)
+
+    def test_segment_values_and_layer_toggle(self):
+        self.overlay.selected('REMOTE', 'FN31pr')
+        self.overlay.profile = Profile((Segment((45, -120), 'CN85aa', 'FN31pr', 1500, 18.4, int(time.time())),))
+        self.overlay.draw(PathMUF(21.5, int(time.time())))
+        self.assertIn('S1 18.4 LOW', str(self.paint()))
+        self.fake.control(TAB, 'layers', 'path')
+        self.fake.pump()
+        ops = self.paint()
+        self.assertFalse(any(op[0] == 'lines' for op in ops))
+        self.assertFalse(any(op[0] == 'text' and 'S1 18.4 LOW' in op[3] for op in ops))
+
+    def test_station_menus_select_known_grid_from_both_lists(self):
+        self.tab.remember('K7TEST', 'CN85aa')
+        for source in ('recent', 'stations'):
+            self.fake.invoke_menu('prop-station-path', 'K7TEST', source=source)
+            self.fake.pump()
+            self.assertEqual(self.overlay.remote, 'CN85aa')
+            self.assertEqual(self.overlay.call, 'K7TEST')
+            self.assertEqual(self.tab.pending_call, '')
+            self.assertEqual(self.fake.tabs[TAB]['side'], [])
+        self.assertEqual(self.fake.sent, [])
+
+    def test_unknown_station_menu_requests_grid_without_guessing(self):
+        self.fake.invoke_menu('prop-station-path', 'W1UNKNOWN', source='recent')
+        self.fake.pump()
+        self.assertEqual(self.overlay.remote, '')
+        self.assertIn('Location needed', str(self.tab.path_lines))
+        self.assertIn('station-grid', str(self.fake.tabs[TAB]['side']))
+        self.assertEqual(self.jobs, [])
+        self.fake.control(TAB, 'station-grid', 'BAD')
+        self.fake.control(TAB, 'station-grid-use')
+        self.fake.pump()
+        self.assertEqual(self.overlay.remote, '')
+        self.assertIn('valid', self.tab.grid_error)
+        self.fake.control(TAB, 'station-grid', 'FN31pr')
+        self.fake.control(TAB, 'station-grid-use')
+        self.fake.pump()
+        self.assertEqual(self.overlay.remote, 'FN31pr')
+        self.assertEqual(self.overlay.call, 'W1UNKNOWN')
+        self.assertIsNone(self.tab.stations['W1UNKNOWN']['heard'])
+        self.assertEqual(self.tab.stations['W1UNKNOWN']['source'], 'manual')
+        self.assertEqual(self.fake.tabs[TAB]['side'], [])
+        self.assertEqual(self.fake.sent, [])
+
+    def test_unknown_station_can_be_resolved_on_globe_or_cancelled(self):
+        self.fake.invoke_menu('prop-station-path', 'K7TEST', source='stations')
+        self.fake.pump()
+        self.fake.globus_click(45.5, -123, station='K7TEST')
+        self.fake.pump()
+        self.assertTrue(self.overlay.remote)
+        self.assertEqual(self.tab.pending_call, '')
+        self.fake.invoke_menu('prop-station-path', 'UNKNOWN', source='recent')
+        self.fake.pump()
+        self.fake.control(TAB, 'station-grid-cancel')
+        self.fake.pump()
+        self.assertEqual(self.overlay.remote, '')
+        self.assertEqual(self.fake.tabs[TAB]['side'], [])
+
+    def test_path_across_dateline_has_no_world_wide_segment(self):
+        self.plugin._notification('station', {'locator': 'RJ90aa'})
+        self.fake.pump()
+        self.overlay.selected('REMOTE', 'AJ00aa')
+        ops = self.paint()
+        segments = [op[1] for op in ops if op[0] == 'lines']
+        self.assertTrue(segments)
+        self.assertTrue(all(abs(p[2]-p[0]) < self.view.world[0]/2 for p in segments))
+        self.assertTrue(all(math.isfinite(v) for p in segments for v in p))

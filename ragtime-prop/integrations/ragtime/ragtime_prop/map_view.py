@@ -11,6 +11,8 @@ class MapView:
         self.viewport = None
         self.world = None
         self.home = None
+        self.origin = None
+        self.hits = []
 
     def centre_home(self, locator):
         from .path_muf import centre
@@ -28,6 +30,8 @@ class MapView:
             self.v = min(max(self.v, half), 1-half) if half < .5 else .5
 
     def paint(self, canvas, chart, image, viewport, call='Home'):
+        self.origin = None
+        self.hits = []
         self.viewport = viewport
         x, y, width, height = viewport
         if chart.map_bounds is None:
@@ -47,6 +51,8 @@ class MapView:
             scale = min(width / chart.width, height / chart.height)
             canvas.image(image, x+(width-chart.width*scale)/2,
                          y+(height-chart.height*scale)/2, chart.width*scale, chart.height*scale)
+            self.origin = (x+(width-chart.width*scale)/2+left*chart.width*scale,
+                           y+(height-chart.height*scale)/2+top*chart.height*scale)
             self.world = pw*scale, ph*scale
             self.u = (chart.width/2-left*chart.width)/pw
             self.v = (chart.height/2-top*chart.height)/ph
@@ -63,6 +69,7 @@ class MapView:
             self.world = ww, wh
             self.constrain()
             ox, oy = x+width/2-self.u*ww, y+height/2-self.v*wh
+            self.origin = ox, oy
             first = math.floor((x-ox)/ww)
             last = math.ceil((x+width-ox)/ww)
             for tile in range(first, last):
@@ -92,6 +99,85 @@ class MapView:
                 canvas.text_colour('#153568')
                 canvas.text(lx+6, hy-7, label)
         canvas.pop()
+
+    def positions(self, lat, lon):
+        if not self.origin or not self.world:
+            return []
+        x, y, w, h = self.viewport
+        ox, oy = self.origin
+        ww, wh = self.world
+        px, py = ox+(lon+180)/360*ww, oy+(90-lat)/180*wh
+        tiles = [0] if self.overview else range(math.floor((x-px)/ww), math.ceil((x+w-px)/ww)+1)
+        return [(px+t*ww, py) for t in tiles if x <= px+t*ww <= x+w and y <= py <= y+h]
+
+    def location(self, x, y):
+        if not self.origin or not self.world:
+            return None
+        vx, vy, w, h = self.viewport
+        ox, oy = self.origin
+        ww, wh = self.world
+        u, v = (x-ox)/ww, (y-oy)/wh
+        if not (vx <= x < vx+w and vy <= y < vy+h and 0 <= v <= 1):
+            return None
+        if self.overview and not 0 <= u <= 1:
+            return None
+        return 90-v*180, (u % 1)*360-180
+
+    def overlays(self, canvas, stations, overlay, labels=True, show_path=True):
+        if not self.origin:
+            return
+        from .path_muf import centre
+        from .profile import route_geometry, along_route
+        x, y, w, h = self.viewport
+        canvas.push()
+        canvas.clip(x, y, w, h)
+        if self.overview:
+            canvas.clip(*self.origin, *self.world)
+        self.hits = []
+        if show_path and overlay.remote and globus.tidy_locator(overlay.plugin.locator):
+            geometry = route_geometry(overlay.plugin.locator, overlay.remote)
+            points = [along_route(geometry, geometry[3]*i/180) for i in range(181)]
+            # Unwrap each small segment, then repeat across the dateline.
+            canvas.pen('#5bc9ff', 2)
+            for a, b in zip(points, points[1:]):
+                lon = a[1]+((b[1]-a[1]+180) % 360-180)
+                ox, oy = self.origin
+                ww, wh = self.world
+                ax, ay = ox+(a[1]+180)/360*ww, oy+(90-a[0])/180*wh
+                bx, by = ox+(lon+180)/360*ww, oy+(90-b[0])/180*wh
+                tiles = [-1, 0, 1] if self.overview else range(math.floor((x-max(ax,bx))/ww), math.ceil((x+w-min(ax,bx))/ww)+1)
+                for tile in tiles:
+                    canvas.line(ax+tile*ww, ay, bx+tile*ww, by)
+            available = [s for s in overlay.profile.segments if s.mhz is not None] if overlay.profile else []
+            low = min(available, key=lambda s: s.mhz) if available else None
+            if not overlay.profile or not overlay.profile.segments:
+                label = ('Path MUF %.1f MHz' % overlay.result.mhz if overlay.result else
+                         'MUF unavailable' if overlay.path_error else 'MUF loading…')
+                for px, py in self.positions(*along_route(geometry, geometry[3]/2)):
+                    self.marker(canvas, px, py, label, '#5bc9ff')
+            for i, segment in enumerate(overlay.profile.segments if overlay.profile else (), 1):
+                for px, py in self.positions(*segment.at):
+                    self.marker(canvas, px, py, 'S%d %s%s' % (i, '%.1f' % segment.mhz if segment.mhz is not None else '—', ' LOW' if segment is low else ''), '#ffb347' if segment is low else '#5bc9ff')
+            for px, py in self.positions(*centre(overlay.remote)):
+                self.marker(canvas, px, py, overlay.call, '#5bc9ff')
+        for station in stations:
+            for px, py in self.positions(*centre(station['locator'])):
+                self.marker(canvas, px, py, station['call'] if labels else '', station['colour'])
+                self.hits.append((px, py, station))
+        canvas.pop()
+
+    @staticmethod
+    def marker(canvas, x, y, label, colour):
+        canvas.pen('#122238', 2)
+        canvas.brush(colour)
+        canvas.circle(x, y, 5)
+        if label:
+            canvas.pen(None)
+            canvas.brush('#ffffff')
+            canvas.rect(x+8, y-11, len(label)*9+12, 22, 3)
+            canvas.text_colour('#153568')
+            canvas.font(13, bold=True)
+            canvas.text(x+14, y-8, label)
 
     def zoom_at(self, factor, x=None, y=None):
         if not self.viewport or not self.world:
