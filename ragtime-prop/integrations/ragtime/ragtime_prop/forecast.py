@@ -75,7 +75,7 @@ def paint(canvas, overlay, band, selected, planner):
         return
     if not overlay.remote or not overlay.plugin.locator:
         label(14, 25, 'Select a path', size=16, bold=True)
-        label(14, 54, 'Choose a station on Globus or either map.')
+        label(14, 54, 'Use Grid… or select a point on a map or Globus.')
         label(14, 76, 'Both stations need a valid grid locator.')
         return
     home, call, remote = overlay.key

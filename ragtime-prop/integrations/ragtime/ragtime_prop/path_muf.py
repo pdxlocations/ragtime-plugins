@@ -166,7 +166,7 @@ class PathOverlay:
         if not self.call or not home or not self.remote:
             if self.plugin.has_globus:
                 self.plugin.globus_remove(LAYER)
-            self.changed(['Select a point in Globus to see its path MUF.'] if not self.call else
+            self.changed(['Enter a grid or select a point on the map or Globus.'] if not self.call else
                          ['Path MUF unavailable: configure a valid home and destination locator.'])
             if self.call:
                 self.plugin.log('Path MUF needs a locator for both your station and ' + self.call)

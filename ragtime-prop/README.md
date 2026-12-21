@@ -34,6 +34,12 @@ The renderer's package metadata and license are included in bundled archives.
 
 ## Use
 
+Select **Grid…** in the Propagation toolbar, enter a four- or six-character
+Maidenhead destination such as `CN85` or `CN85pm`, then choose **Show path**.
+This uses your configured home grid and updates the selected path across
+the maps, Globus and Forecast. No callsign or favorite is required.
+Cancel leaves the previous selection unchanged.
+
 - Choose **MUF** for 3000 km long-hop propagation, or **foF2** for
   vertical-incidence critical frequency. Both charts use MHz.
 - **Refresh** retrieves the selected chart. Automatic refresh runs every
@@ -59,7 +65,7 @@ plugin does not transmit, tune the radio, or exchange charts over the air.
 
 ## 24-hour forecast
 
-Select a destination on a map, in Globus or through **Show path MUF**, then
+Enter a destination with **Grid…** or select one on a map or in Globus, then
 choose **Forecast**. The existing KC2G path request supplies up to 25 hourly
 samples. Blue shows maximum usable frequency (MUF), pink shows lowest usable
 frequency (LUF), and a dashed line marks the selected frequency when on scale.

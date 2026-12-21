@@ -23,6 +23,38 @@ class StationOverlayTests(unittest.TestCase):
         self.overlay.fetch = lambda *_: PathMUF(21.5, int(time.time()))
         self.overlay.profile_fetch = lambda *_: Profile(())
 
+    def test_direct_grid_updates_path_without_station_or_favorite(self):
+        for view, raw, expected in [('muf', ' fn31 ', 'FN31'), ('forecast', 'jo22AB', 'JO22ab')]:
+            self.fake.control(TAB, 'chart', view)
+            self.fake.pump()
+            if view == 'muf':
+                self.finish()
+            self.fake.control(TAB, 'grid')
+            self.fake.pump()
+            self.fake.answer_ask({'grid': raw})
+            self.fake.pump()
+            self.finish()
+            self.assertEqual(self.overlay.key, ('CN85pk', expected, expected))
+            self.assertEqual(self.tab.kind, view)
+            self.assertIn(expected, str(self.paint()))
+        self.assertFalse(self.tab.stations)
+        self.assertFalse(self.tab.planner.records.favorites)
+        self.assertFalse(self.fake.sent)
+
+    def test_invalid_grid_and_cancel_keep_previous_path(self):
+        self.overlay.selected('K7TEST', 'CN87')
+        self.finish()
+        self.fake.control(TAB, 'grid')
+        self.fake.pump()
+        self.fake.answer_ask({'grid': 'FN31aa99'})
+        self.fake.pump()
+        self.assertIn('Invalid grid', self.fake.asks[0].text)
+        self.assertEqual(self.fake.asks[0].values()['grid'], 'FN31aa99')
+        self.fake.cancel_ask()
+        self.fake.pump()
+        self.assertEqual(self.overlay.key, ('CN85pk', 'K7TEST', 'CN87'))
+        self.assertFalse(self.jobs)
+
     def test_globe_selection_is_not_claimed_as_heard(self):
         self.fake.globus_click(45.5, -123, station='K7TEST')
         self.fake.pump()

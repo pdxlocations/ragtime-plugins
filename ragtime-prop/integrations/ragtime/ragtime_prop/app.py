@@ -36,7 +36,7 @@ class PropagationTab:
         self.errors = {}
         self.opened = False
         self.auto = True
-        self.path_lines = ['Select a point in Globus to see its path MUF.']
+        self.path_lines = ['Enter a grid or select a point on the map or Globus.']
         self.banner_metrics = {}
         self.map_view = MapView()
         self.stations = {}
@@ -73,6 +73,11 @@ class PropagationTab:
             self.plugin.log('Ragtime Prop requires a Ragtime version with native plugin tabs.')
 
     def toolbar(self):
+        controls = self.view_controls()
+        controls.insert(1, ui.button('grid', 'Grid…', tip='Enter a destination Maidenhead grid'))
+        return controls
+
+    def view_controls(self):
         views = ui.choice('chart', [ui.option('muf', 'MUF'), ui.option('fof2', 'foF2'),
                                     ui.option('forecast', 'Forecast')], value=self.kind if self.kind not in PAGES else None)
         if self.kind in PAGES:
@@ -112,7 +117,7 @@ class PropagationTab:
             return [ui.slider('hour',0,24,value=self.selected_hour or 0,live=True,label='Hours ahead'),
                     ui.label('Green in range · Amber near limit · Slate outside · Dot unknown'),
                     ui.label('Click a cell for band and time. Dashed line = band frequency.')]
-        return [ui.label('Click this map or Globus for Path MUF; Shift-click to clear. Stations: received plugin messages and globe selections only.'),
+        return [ui.label('Use Grid… or click the map or Globus for Path MUF. Shift-click to clear.'),
                 ui.label('Map: wheel to zoom · drag to pan · Home centers your station · Full map shows the legend.'),
                 ui.label('Charts: KC2G · supported by WWROF · ionosonde data via GIRO / INGV'),
                 ui.label('MUF: 3000 km paths. foF2: vertical incidence / NVIS. Frequencies in MHz.')]
@@ -439,8 +444,29 @@ class PropagationTab:
         if value in CHARTS:
             self.refresh()
 
+    def enter_grid(self, draft='', error=''):
+        def submitted(values):
+            if values is None or not self.opened:
+                return
+            text = values.get('grid', '').strip()
+            locator = globus.tidy_locator(text)
+            if not locator:
+                self.enter_grid(text, 'Invalid grid. Use four or six characters, such as CN85 or CN85pm.')
+                return
+            self.plugin.path_overlay.selected(locator, locator)
+            if self.kind in ('planner', 'solar'):
+                self.switch('forecast')
+
+        self.plugin.ask('Destination grid',
+                        [ui.text_field('grid', 'Maidenhead grid', value=draft, max=32)],
+                        text=error or 'Enter a grid such as CN85 or CN85pm.',
+                        ok='Show path', tab=TAB, on_answer=submitted)
+
     def control(self, tab, control, value, what):
         if tab != TAB:
+            return
+        if control == 'grid':
+            self.enter_grid()
             return
         if self.planner.control(control, value):
             return
