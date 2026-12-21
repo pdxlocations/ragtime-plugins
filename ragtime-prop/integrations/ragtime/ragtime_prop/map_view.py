@@ -29,7 +29,7 @@ class MapView:
             half = self.viewport[3] / (2 * self.world[1])
             self.v = min(max(self.v, half), 1-half) if half < .5 else .5
 
-    def paint(self, canvas, chart, image, viewport, call='Home'):
+    def paint(self, canvas, chart, image, viewport, call='Home', layer=None):
         self.origin = None
         self.hits = []
         self.viewport = viewport
@@ -54,6 +54,8 @@ class MapView:
             self.origin = (x+(width-chart.width*scale)/2+left*chart.width*scale,
                            y+(height-chart.height*scale)/2+top*chart.height*scale)
             self.world = pw*scale, ph*scale
+            if layer:
+                canvas.image(layer, *self.origin, *self.world)
             self.u = (chart.width/2-left*chart.width)/pw
             self.v = (chart.height/2-top*chart.height)/ph
             self.zoom = scale/base
@@ -80,6 +82,8 @@ class MapView:
                 canvas.clip(tx, oy, ww, wh)
                 canvas.image(image, tx-left*chart.width*scale,
                              oy-top*chart.height*scale, chart.width*scale, chart.height*scale)
+                if layer:
+                    canvas.image(layer, tx, oy, ww, wh)
                 canvas.pop()
             if self.home:
                 lat, lon = self.home

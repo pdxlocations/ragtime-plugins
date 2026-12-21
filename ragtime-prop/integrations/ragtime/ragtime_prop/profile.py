@@ -14,6 +14,7 @@ class Segment:
     mhz: float | None = None
     timestamp: int | None = None
     error: str = ''
+    forecast: tuple = ()
 
 
 @dataclass(frozen=True)
@@ -65,7 +66,7 @@ def fetch_profile(home, remote, fetch=fetch_path_muf):
     def predict(segment):
         try:
             result = fetch(segment.home, segment.remote)
-            return replace(segment, mhz=result.mhz, timestamp=result.timestamp)
+            return replace(segment, mhz=result.mhz, timestamp=result.timestamp, forecast=result.forecast)
         except Exception as exc:
             return replace(segment, error=str(exc))
     with ThreadPoolExecutor(max_workers=3, thread_name_prefix='prop-segment') as pool:

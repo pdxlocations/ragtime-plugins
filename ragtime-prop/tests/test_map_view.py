@@ -65,6 +65,37 @@ class InteractionTests(unittest.TestCase):
         self.fake.pointer(TAB, what, x, y, **kwargs)
         self.fake.pump()
 
+    def test_banner_uses_measured_width_and_reflows_on_resize(self):
+        segments = 'Segment MUFs (~3000 km each): S1 13.4 · S2 11.6 · S3 8.8 · S4 9.2 · S5 9.9 · S6 12.0 MHz'
+        lowest = 'Lowest sampled segment: 8.8 MHz · Reference segments are not actual modeled hops.'
+        self.plugin.propagation.path_lines = [
+            'X7MHI → JK86dc · Path MUF 17.1 MHz · 20 Dec 23:00 UTC',
+            segments, lowest, '11953 km · initial bearing 40°']
+        pending = []
+
+        def measure(texts, size, bold, on_result):
+            pending.append((texts, size, bold, on_result))
+
+        def banner(width):
+            ops = self.fake.paint(TAB, width=width, height=700, scale=2)
+            return [op[3] for op in ops if op[0] == 'text' and op[2] < self.view.viewport[1]]
+
+        with patch.object(self.plugin, 'measure', side_effect=measure):
+            banner(587)
+            self.assertEqual([(size, bold) for _, size, bold, _ in pending], [(15, True), (12, False)])
+            for texts, size, bold, reply in pending:
+                reply([(len(t) * (6 if bold else 4.5), size) for t in texts])
+            wide = banner(587)
+            self.assertEqual(wide[:4], self.plugin.propagation.path_lines)
+            self.assertEqual(len(wide), 5)
+            self.assertEqual(self.view.viewport[1], 120)
+            narrow = banner(310)
+            self.assertGreater(len(narrow), len(wide))
+            self.assertEqual(' '.join(narrow), ' '.join(wide))
+            self.assertTrue(any('S6 12.0' in line for line in narrow))
+            self.assertEqual(banner(587), wide)
+            self.assertEqual(len(pending), 2)
+
     def test_initial_view_fills_viewport_and_centres_home(self):
         _, _, w, h = self.view.viewport
         ww, wh = self.view.world

@@ -2,7 +2,7 @@ from dataclasses import replace
 import math
 import unittest
 import test_path_muf as fixtures
-from ragtime_prop.path_muf import PathMUF, LAYER, INTERVAL
+from ragtime_prop.path_muf import PathMUF, LAYER
 from ragtime_prop.profile import (Profile, reference_segments, fetch_profile,
                                   route_geometry, along_route)
 

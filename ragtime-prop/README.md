@@ -4,7 +4,7 @@ A native propagation chart plugin for Ragtime. It displays KC2G's live **MUF
 (3000 km)** and **foF2 / NVIS** world maps inside a Propagation tab, retaining
 the original map labels, contours, station readings, timestamp and greyline.
 
-The initial version uses KC2G's published chart images. It does not run its
+Ragtime Prop uses KC2G’s published charts and short-path predictions. It does not run its
 own ionospheric model. Internet access is required. Chart interpretation and
 upstream details: https://prop.kc2g.com/about/.
 
@@ -34,7 +34,7 @@ The renderer's package metadata and license are included in bundled archives.
 
 ## Use
 
-- Choose **MUF · 3000 km** for long-hop propagation, or **foF2 · NVIS** for
+- Choose **MUF** for 3000 km long-hop propagation, or **foF2** for
   vertical-incidence critical frequency. Both charts use MHz.
 - **Refresh** retrieves the selected chart. Automatic refresh runs every
   15 minutes while the tab is open and the checkbox is enabled.
@@ -56,6 +56,100 @@ The renderer's package metadata and license are included in bundled archives.
 Charts are interpolated estimates, not a guarantee of a working path.
 Read the upstream explanation for measurement age and uncertainty. The
 plugin does not transmit, tune the radio, or exchange charts over the air.
+
+## 24-hour forecast
+
+Select a destination on a map, in Globus or through **Show path MUF**, then
+choose **Forecast**. The existing KC2G path request supplies up to 25 hourly
+samples. Blue shows maximum usable frequency (MUF), pink shows lowest usable
+frequency (LUF), and a dashed line marks the selected frequency when on scale.
+Click a cell or drag **Hours ahead** to inspect the time and MHz values. Each column represents
+one sample. Gaps stay empty.
+
+The grid checks one representative frequency per band, independent of the dial.
+Use the band menu → **Set frequency…** for an exact value from 1.8 to 30 MHz.
+This adds a Custom row and applies the frequency to planning and alerts.
+The frequency is session-only. **More → Local time** uses the computer's
+time zone for forecast hours, windows, greyline times and history. The map
+and NOAA products retain UTC.
+The selected row's frequency appears below the grid. Green is within range,
+amber is within range and within 10% of either limit, slate is outside, and
+a dot marks missing data. These estimates do not account for your antenna,
+power or noise level.
+
+- **More → Contact windows** lists consecutive in-range samples, longest
+  first. Times are the first and last samples, not exact opening times.
+- **Alert** shows a Ragtime dialog when a refresh changes the selected band
+  from outside to in range. It starts off and resets when you change the
+  band or path or close the tab. Path refresh runs every 15 minutes
+  independently of map auto refresh.
+- **More → NOAA three-day outlook** fetches [NOAA SWPC's forecast](https://www.swpc.noaa.gov/products/3-day-forecast)
+  on demand. Daily peak Kp and radio blackout probabilities are global.
+  The request includes no station information.
+- **More → Clear path** removes the selection from both views and Globus.
+
+## Plan contacts
+
+Open **Plan** on either map, or **More** on Forecast. On a planning page
+the page name is the same menu. Select MUF, foF2 or Forecast to return.
+
+- **Save selected path** saves the destination under its current name.
+  **Add favorite…** accepts a name and Maidenhead grid. Reusing a name
+  replaces that entry. Up to 20 destinations are compared from your
+  current home grid. Use **Remove** to delete one.
+- **Band planner** shows the current range, MUF and its change over the
+  next hour in MHz. Each strip runs from the nearest sample to +24 hours.
+  Click the row to select the station in Globus and open its forecast.
+  The planner refreshes every 15 minutes while displayed.
+- **Next** counts down to the first sampled change. **Span** estimates
+  remaining time in range or the length of the next opening. A dash means
+  the available samples do not establish the transition. The countdown
+  updates every minute. A sample can be nearly an hour from real time.
+- **Forecast → More → Hourly path details** compares the hourly MUF
+  trend and lowest available reference segment. Scrub the slider to see
+  the lowest sample on wider panels. Segment values are independent
+  estimates and do not establish the actual reflection points.
+- **Greyline** lists the next 24 hours of approximate sunrise, sunset and
+  shared twilight at the two grid centers. It samples the [NOAA solar
+  equations](https://www.gml.noaa.gov/grad/solcalc/solareqns.PDF) every
+  two minutes. Shared twilight uses solar elevations from −6° through
+  +3° at both ends. Terrain and local obstructions are excluded.
+- **History** compares recorded KC2G model samples for the selected grid
+  pair with the same hour a day earlier, when available. Recording is on
+  by default. Only the nearest sample from each path lookup is kept,
+  including favorites queried by the planner. **Record** pauses storage,
+  and **Clear…** deletes all recorded samples after confirmation.
+  The plugin prunes samples older than 30 days at startup and on writes.
+  Favorites, recording preference and history use `propagation.sqlite3`
+  in Ragtime's plugin data directory. Without that directory they last
+  for the session only.
+
+### Observations and space weather
+
+**Reports** requests recent public spots from [WSPR Live](https://wspr.live/)
+and [PSK Reporter](https://pskreporter.info/pskdev.html) using only the
+first four characters of the home grid. Open the page or refresh it to
+query. Each service is limited to one request per five minutes. Counts
+show home-grid reports / reports also matching the destination grid,
+in either direction, for the past hour. Requests ask for up to 5,000
+WSPR and 500 PSK Reporter records. Reports can overlap between services.
+Missing locators, sampling and receiver coverage affect the totals.
+Zero reports cannot establish that a band is closed. KC2G uses the
+representative frequency for each band.
+
+**Solar** shows NOAA SWPC's daily F10.7 flux, sunspot count, estimated
+planetary A, Kp and GOES 0.1–0.8 nm X-ray class with their individual
+dates or timestamps. Missing values are omitted. It refreshes every 15
+minutes while open.
+
+On either map, **Layers** toggles one NOAA overlay at a time. **Aurora**
+uses [OVATION](https://services.swpc.noaa.gov/json/ovation_aurora_latest.json)
+values from 5 in violet and 40 in pink. **D-layer absorption** uses
+[D-RAP](https://services.swpc.noaa.gov/text/drap_global_frequencies.txt)
+affected frequencies above zero in orange and at least 10 MHz in red.
+The status bar gives the layer's valid time. These layers follow map
+zoom and pan, independently of the forecast slider. They give regional
+context and do not adjust KC2G's prediction.
 
 ## Stations and Path MUF in the Propagation tab
 

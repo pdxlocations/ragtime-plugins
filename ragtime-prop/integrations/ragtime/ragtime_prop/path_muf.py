@@ -1,4 +1,5 @@
 """Local Globus overlay using KC2G's short-path point-to-point prediction."""
+from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime, timezone
 import json
@@ -7,6 +8,7 @@ import time
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 from ragtime_plugin import globus, menu_item
+from . import VERSION
 from .charts import BASE
 
 LAYER = 'prop-path-muf'
@@ -15,28 +17,41 @@ MAX_JSON = 1024 * 1024
 
 
 @dataclass(frozen=True)
+class Prediction:
+    timestamp: int
+    muf: float
+    luf: float | None
+
+
+@dataclass(frozen=True)
 class PathMUF:
     mhz: float
     timestamp: int
+    forecast: tuple[Prediction, ...] = ()
 
 
 def parse_prediction(data, now):
     if not isinstance(data, list):
         raise ValueError('Invalid path prediction')
-    samples = []
+    samples = {}
     for row in data:
         if not isinstance(row, dict) or not isinstance(row.get('metrics'), dict):
             continue
         ts, muf = row.get('ts'), row['metrics'].get('muf_sp')
         if (type(ts) in (int, float) and math.isfinite(ts) and
                 type(muf) in (int, float) and math.isfinite(muf) and 0 < muf <= 150):
-            samples.append(PathMUF(float(muf), int(ts)))
+            luf = row['metrics'].get('luf_sp')
+            if type(luf) not in (int, float) or not math.isfinite(luf) or not 0 < luf <= 150:
+                luf = None
+            samples[int(ts)] = Prediction(int(ts), float(muf), luf)
     if not samples:
         raise ValueError('No short-path MUF prediction available')
-    sample = min(samples, key=lambda item: abs(item.timestamp - now))
+    sample = min(samples.values(), key=lambda item: (abs(item.timestamp - now), item.timestamp))
     if abs(sample.timestamp - now) > 3600:
         raise ValueError('Path prediction is out of date')
-    return sample
+    hours = tuple(samples[t] for t in range(sample.timestamp, sample.timestamp + 25 * 3600, 3600)
+                  if t in samples)
+    return PathMUF(sample.muf, sample.timestamp, hours)
 
 
 def fetch_path_muf(home, remote):
@@ -44,7 +59,7 @@ def fetch_path_muf(home, remote):
     if not home or not remote:
         raise ValueError('Both stations need a Maidenhead locator')
     url = BASE + '/api/ptp.json?' + urlencode({'from_grid': home, 'to_grid': remote, 'path': 'short'})
-    request = Request(url, headers={'User-Agent': 'ragtime-prop/0.1.3', 'Accept': 'application/json'})
+    request = Request(url, headers={'User-Agent': f'ragtime-prop/{VERSION}', 'Accept': 'application/json'})
     with urlopen(request, timeout=30) as response:
         if not response.geturl().startswith(BASE + '/'):
             raise ValueError('Prediction redirected to an unexpected host')
@@ -133,7 +148,7 @@ class PathOverlay:
         self.call, self.remote = call, globus.tidy_locator(locator)
         self.refresh(force=True)
 
-    def refresh(self, force=False):
+    def refresh(self, force=False, bypass_cache=False):
         home = globus.tidy_locator(self.plugin.locator)
         key = (home, self.call, self.remote)
         if key == self.key and self.pending:
@@ -156,7 +171,7 @@ class PathOverlay:
             if self.call:
                 self.plugin.log('Path MUF needs a locator for both your station and ' + self.call)
             return
-        cached = self.cache.get((home, self.remote))
+        cached = None if bypass_cache else self.cache.get((home, self.remote))
         if not (cached and self.clock() - cached[0] < INTERVAL and abs(cached[1].timestamp - self.clock()) <= 3600):
             cached = None
         profile_cached = self.profile_cache.get((home, self.remote))
@@ -173,6 +188,7 @@ class PathOverlay:
         # Capture this selection: a later click may change self.remote before
         # the worker starts, but its result still belongs to this key.
         remote = self.remote
+        profile_cached_valid = self.profile is not None
         def work():
             if not cached:
                 try:
@@ -180,12 +196,19 @@ class PathOverlay:
                 except Exception as exc:
                     result, error = None, str(exc) or type(exc).__name__
                 self.plugin.call_soon(self.finished, generation, key, result, error)
+            if profile_cached_valid:
+                return
             try:
                 profile, error = self.profile_fetch(home, remote), None
             except Exception as exc:
                 profile, error = None, str(exc) or type(exc).__name__
             self.plugin.call_soon(self.profile_finished, generation, key, profile, error)
         self.launch(work)
+
+    def cache_result(self, grids, result):
+        self.cache[grids] = (self.clock(), result)
+        while len(self.cache) > 32:
+            del self.cache[next(iter(self.cache))]
 
     def finished(self, generation, key, result, error):
         if not self.plugin.running or generation != self.generation or key != self.key:
@@ -195,9 +218,7 @@ class PathOverlay:
             self.draw(None, error)
             self.plugin.log('Path MUF: ' + error)
         else:
-            self.cache[(key[0], key[2])] = (self.clock(), result)
-            while len(self.cache) > 32:
-                del self.cache[next(iter(self.cache))]
+            self.cache_result((key[0], key[2]), result)
             self.draw(result)
 
     def profile_finished(self, generation, key, profile, error):

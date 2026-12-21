@@ -7,6 +7,7 @@ import math
 import xml.etree.ElementTree as ET
 from urllib.request import Request, urlopen
 
+from . import VERSION
 BASE = 'https://prop.kc2g.com'
 CHARTS = {'muf': ('MUF · 3000 km', '/renders/current/mufd-normal-now.svg'),
           'fof2': ('foF2 · NVIS', '/renders/current/fof2-normal-now.svg')}
@@ -134,7 +135,7 @@ def render_svg(svg):
 
 def fetch_chart(kind):
     url = BASE + CHARTS[kind][1]
-    request = Request(url, headers={'User-Agent': 'ragtime-prop/0.1.3', 'Accept': 'image/svg+xml'})
+    request = Request(url, headers={'User-Agent': f'ragtime-prop/{VERSION}', 'Accept': 'image/svg+xml'})
     with urlopen(request, timeout=25) as response:
         if not response.geturl().startswith(BASE + '/'):
             raise ValueError('Chart redirected to an unexpected host')
