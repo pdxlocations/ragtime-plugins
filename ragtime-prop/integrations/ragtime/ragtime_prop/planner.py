@@ -5,7 +5,8 @@ import time
 
 from ragtime_plugin import globus, ui
 
-from . import feeds, forecast
+from . import feeds, forecast, next_maps
+from .kc2g import RANGES, display, reliability
 from .planning import Records, greyline, stamp, transition, trend
 
 PAGES = {'planner': 'Band planner', 'spots': 'Reports', 'history': 'History', 'solar': 'Solar'}
@@ -19,7 +20,8 @@ class Planner:
         self.records = Records(self.plugin.data_dir)
         self.plugin.on_shutdown(self.records.close)
         self.local = False
-        self.custom = None
+        self.threshold = 50
+        self.power = 100
         self.layer = None
         self.busy = set()
         self.queue = []
@@ -36,7 +38,7 @@ class Planner:
 
     @property
     def bands(self):
-        return dict(forecast.BANDS, Custom=self.custom) if self.custom else forecast.BANDS
+        return forecast.BANDS
 
     @property
     def freq(self):
@@ -51,7 +53,7 @@ class Planner:
             'band',
             self.tab.band,
             [ui.item(b, b, checked=b == self.tab.band) for b in self.bands]
-            + [ui.separator(), ui.item('frequency', 'Set frequency…')],
+            + [ui.separator(), ui.item('frequency', 'Find band by MHz…')],
         )
 
     def menu(self):
@@ -60,6 +62,8 @@ class Planner:
             ui.item('save', 'Save selected path', enabled=bool(o.remote)),
             ui.item('add', 'Add favorite…'),
             ui.item('grey', 'Greyline', enabled=bool(o.remote and self.home)),
+            ui.item('power', f'Model power · {self.power:g} W…'),
+            ui.item('threshold', f'BCR threshold · {self.threshold}%…'),
             ui.item('local', 'Local time', checked=self.local),
             ui.separator(),
             *[ui.item(k, v) for k, v in PAGES.items()],
@@ -83,7 +87,11 @@ class Planner:
             )
         elif page == 'history':
             items.extend(
-                [ui.check('record', 'Record', self.records.enabled), ui.button('erase', 'Clear…')]
+                [
+                    self.band_menu(),
+                    ui.check('record', 'Record', self.records.enabled),
+                    ui.button('erase', 'Clear…'),
+                ]
             )
         else:
             items.append(ui.button('reload', 'Refresh'))
@@ -108,6 +116,56 @@ class Planner:
         if control in ('tools', 'forecast-tools'):
             if value in PAGES:
                 self.tab.switch(value)
+            elif value == 'power':
+
+                def set_power(answer):
+                    if not answer:
+                        return
+                    try:
+                        power = float(answer['watts'])
+                    except ValueError:
+                        power = 0
+                    if not 0.01 <= power <= 1500:
+                        self.plugin.tell('Enter 0.01 to 1500 watts.', tab=TAB)
+                        return
+                    if power != self.power:
+                        self.power = power
+                        self.tab.was_open = None
+                        o.change_power(power)
+                        if self.tab.kind in next_maps.LOCAL:
+                            self.tab.refresh()
+                        if self.tab.kind == 'planner':
+                            self.load()
+                        self.tab.update()
+
+                self.plugin.ask(
+                    'Model transmit power',
+                    [ui.text_field('watts', 'Watts', value=f'{self.power:g}', max=10)],
+                    text='Forecast only. Your radio settings stay unchanged.',
+                    tab=TAB,
+                    on_answer=set_power,
+                )
+            elif value == 'threshold':
+
+                def set_threshold(answer):
+                    if not answer:
+                        return
+                    raw = answer['percent'].strip()
+                    if not raw.isascii() or not raw.isdigit() or not 0 <= int(raw) <= 99:
+                        self.plugin.tell('Enter a whole percentage from 0 to 99.', tab=TAB)
+                        return
+                    self.threshold = int(raw)
+                    self.tab.was_open = None
+                    self.tab.check_alert()
+                    self.tab.update()
+
+                self.plugin.ask(
+                    'Basic circuit reliability',
+                    [ui.text_field('percent', 'Above (%)', value=str(self.threshold), max=2)],
+                    text='Applies to the lowest qualifying band, windows and alerts.',
+                    tab=TAB,
+                    on_answer=set_threshold,
+                )
             elif value == 'local':
                 self.local = not self.local
             elif value == 'grey' and self.home and o.remote:
@@ -139,15 +197,14 @@ class Planner:
                     number = float(v['mhz'])
                 except ValueError:
                     number = 0
-                if not 1.8 <= number <= 30:
-                    self.plugin.tell('Enter a frequency from 1.8 to 30 MHz.', tab=TAB)
-                    return
-                self.custom = round(number, 6)
-                self.tab.alert = False
-                self.tab.select_band('Custom')
+                for band, (low, high) in zip(self.bands, RANGES, strict=True):
+                    if low <= number <= high:
+                        self.tab.select_band(band)
+                        return
+                self.plugin.tell('No KC2G planner band covers that frequency.', tab=TAB)
 
             self.plugin.ask(
-                'Custom frequency',
+                'Find band · uses KC2G’s band frequency',
                 [ui.text_field('mhz', 'MHz', value=str(self.freq), max=12)],
                 tab=TAB,
                 on_answer=set_frequency,
@@ -164,6 +221,7 @@ class Planner:
             def erase(answer):
                 if answer is not None:
                     self.records.write('DELETE FROM history')
+                    self.records.write('DELETE FROM circuits')
                     self.records.last.clear()
                     self.tab.update()
 
@@ -225,9 +283,9 @@ class Planner:
                 self.cache.pop(key, None)
             else:
                 self.cache[key] = time.time(), result
-                if isinstance(key, tuple) and key[0] == 'path':
+                if isinstance(key, tuple) and key[0] == 'path' and key[3] == self.power:
                     self.plugin.path_overlay.cache_result((key[1], key[2]), result)
-                    self.records.remember(key[1], key[2], result)
+                    self.records.remember(key[1], key[2], result, self.power)
             for store in (self.cache, self.errors):
                 while len(store) > 80:
                     del store[next(iter(store))]
@@ -246,17 +304,17 @@ class Planner:
         if page == 'planner' and home:
             o = self.plugin.path_overlay
             for grid in set(self.records.favorites.values()):
-                key = ('path', home, grid)
+                key = ('path', home, grid, self.power)
                 cached = o.cache.get((home, grid))
                 if cached and not force and o.clock() - cached[0] < 900:
                     self.cache[key] = time.time() - (o.clock() - cached[0]), cached[1]
-                self.request(key, lambda g=grid: o.fetch(home, g), 900, force)
+                self.request(key, lambda g=grid, fetch=o.fetch: fetch(home, g), 900, force)
         elif page == 'spots' and home:
             for name in ('WSPR', 'PSK'):
                 self.request((name, home[:4]), lambda n=name: feeds.spots(n, home), 300, force, 300)
         elif page == 'solar':
             self.request('solar', feeds.solar, 900, force, 60)
-        elif page in ('muf', 'fof2') and self.layer:
+        elif page not in PAGES and page != 'forecast' and self.layer:
             layer = self.layer
             self.request(layer, lambda: feeds.layer(layer), 900, force, 60)
 
@@ -267,7 +325,7 @@ class Planner:
     def status(self):
         if self.records.warning:
             return self.records.warning
-        if self.tab.kind in ('muf', 'fof2') and self.layer:
+        if self.tab.kind not in PAGES and self.tab.kind != 'forecast' and self.layer:
             chart = self.tab.charts.get(self.tab.kind)
             if chart and chart.map_bounds is None:
                 return 'NOAA overlay unavailable · Chart has no geographic bounds'
@@ -324,7 +382,7 @@ class Planner:
 
         o, page = self.plugin.path_overlay, self.tab.kind
         now = o.clock()
-        if w < 360 or h < {'spots': 365, 'solar': 255}.get(page, 180):
+        if w < 360 or h < {'spots': 390, 'solar': 255}.get(page, 180):
             label(12, 24, 'Enlarge the panel for this view.')
             return
         label(12, 22, PAGES[page], size=17, bold=True)
@@ -344,7 +402,7 @@ class Planner:
         if page == 'spots':
             label(130, 22, self.home[:4] + ' ↔ ' + (o.remote[:4] or 'select a path'))
             xs = [0, 0.18, 0.48, 0.74]
-            row(58, ['Band', 'KC2G', 'WSPR', 'PSK'], xs, True)
+            row(58, ['Band', 'BCR', 'WSPR', 'PSK'], xs, True)
             sources = []
             for i, key in enumerate([('WSPR', self.home[:4]), ('PSK', self.home[:4])]):
                 cached = self.cache.get(key)
@@ -361,7 +419,11 @@ class Planner:
             )
             for i, (name, freq) in enumerate(forecast.BANDS.items()):
                 values = [' / '.join(map(str, s[name])) if s else '—' for s in sources]
-                row(84 + i * 26, [name, forecast.state(sample, freq), *values], xs)
+                row(
+                    84 + i * 26,
+                    [name, display(reliability([sample], freq)) if sample else '—', *values],
+                    xs,
+                )
             return
         spacing = 30 if page == 'history' else 49
         per = max(1, int((h - 90) // spacing))
@@ -369,20 +431,25 @@ class Planner:
             if not o.remote:
                 label(12, 58, 'Select a path to compare past days.')
                 return
-            label(128, 22, self.home + ' → ' + o.remote)
-            entries = self.records.history(self.home, o.remote, now)
+            label(128, 22, f'{self.home} → {o.remote} · {self.power:g} W')
+            entries = self.records.history(self.home, o.remote, now, self.freq, self.power)
             xs = [0, 0.41, 0.63, 0.81]
-            row(58, ['Sample', 'MUF', 'LUF', 'Δ 24 h'], xs, True)
-            previous = {ts // 3600: muf for ts, muf, _ in entries}
+            row(58, ['Sample', 'BCR', 'MUF prob.', 'Δ 24 h'], xs, True)
+            previous = {ts // 3600: bcr for ts, bcr, _ in entries}
         else:
-            label(150, 22, f'{self.tab.band} · {self.freq:.6f}'.rstrip('0').rstrip('.') + ' MHz')
+            label(
+                150,
+                22,
+                f'{self.tab.band} · {self.freq:.6f}'.rstrip('0').rstrip('.')
+                + f' MHz · {self.power:g} W',
+            )
             entries = list(self.records.favorites.items())
             xs = [0, 0.22, 0.40, 0.62, 0.85] if w >= 490 else [0, 0.25, 0.48, 0.71]
             row(
                 58,
-                ['Station', 'Range', 'MUF / h', 'Next', 'Span']
+                ['Station', 'BCR', 'Δ pp/h', 'Next', 'Span']
                 if w >= 490
-                else ['Station', 'Range', 'MUF / h', 'Next'],
+                else ['Station', 'BCR', 'Δ pp/h', 'Next'],
                 xs,
                 True,
             )
@@ -399,36 +466,36 @@ class Planner:
         for i, entry in enumerate(entries[self.page * per : (self.page + 1) * per]):
             y = 88 + i * spacing
             if page == 'history':
-                ts, muf, luf = entry
+                ts, bcr, pop = entry
                 old = previous.get(ts // 3600 - 24)
                 row(
                     y,
                     [
                         stamp(ts, self.local),
-                        f'{muf:.1f}',
-                        f'{luf:.1f}' if luf else '—',
-                        f'{muf - old:+.1f}' if old else '—',
+                        display(bcr),
+                        display(pop),
+                        f'{bcr - old:+.1f} pp' if old is not None else '—',
                     ],
                     xs,
                 )
                 continue
             name, grid = entry
             self.hits.append((y - 13, y + 31, name, grid))
-            key = ('path', self.home, grid)
+            key = ('path', self.home, grid, self.power)
             result = self.cache.get(key, (0, None))[1]
             if not result or not result.forecast or abs(result.timestamp - now) > 3600:
                 row(y, [name[:10], message(key)[:32] if not result else 'Stale'], xs)
                 continue
             hours = result.forecast
-            event, span = transition(hours, self.freq, now)
+            event, span = transition(hours, self.freq, now, self.threshold)
             if w < 490:
                 event = event.replace('Opens ', '↑').replace('Closes ', '↓')
             row(
                 y,
                 [
                     name[:10],
-                    forecast.state(hours[0], self.freq),
-                    f'{result.mhz:.1f} {trend(hours)}',
+                    display(reliability(hours, self.freq)),
+                    trend(hours, 0, self.freq),
                     event,
                     span,
                 ],
@@ -438,12 +505,13 @@ class Planner:
             step = (w - 24) / 25
             for index in range(25):
                 sample = lookup.get(result.timestamp + index * 3600)
-                status = forecast.state(sample, self.freq)
-                c.brush(forecast.COLOURS[status])
+                status = forecast.state(sample, self.freq, self.threshold)
+                bcr = sample.cells[self.freq].bcr if status != 'unknown' else None
+                c.brush(forecast.grid_colour(status, bcr))
                 c.rect(12 + index * step, y + 15, step - 2, 12, 2)
                 if status == 'unknown':
                     label(12 + index * step + step / 2 - 2, y + 21, '·')
         footer = f'Page {self.page + 1} of {(len(entries) + per - 1) // per}'
         if page == 'planner':
-            footer += '     Now → +24 h  ·  Green in range  ·  Amber near limit'
+            footer += f'     Now → +24 h · BCR >{self.threshold}% · Green ≥90%'
         label(12, h - 13, footer, '#abc9e8', 11)

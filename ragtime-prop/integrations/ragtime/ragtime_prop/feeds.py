@@ -12,7 +12,7 @@ from urllib.parse import urlencode, urlsplit
 from urllib.request import Request, urlopen
 
 from . import VERSION
-from .forecast import BANDS
+from .kc2g import BANDS, RANGES
 
 NOAA = 'https://services.swpc.noaa.gov/'
 PSK = 'https://retrieve.pskreporter.info/query?'
@@ -85,21 +85,10 @@ def spots(source, home):
 
 def counts(rows, remote, now):
     out = {name: [0, 0] for name in BANDS}
-    ranges = [
-        (28, 29.7),
-        (24.89, 24.99),
-        (21, 21.45),
-        (18.068, 18.168),
-        (14, 14.35),
-        (10.1, 10.15),
-        (7, 7.3),
-        (3.5, 4),
-        (1.8, 2),
-    ]
     for ts, mhz, other in rows:
         if not now - 3600 <= ts <= now:
             continue
-        for name, (low, high) in zip(BANDS, ranges, strict=True):
+        for name, (low, high) in zip(BANDS, RANGES, strict=True):
             if low <= mhz <= high:
                 out[name][0] += 1
                 if remote and other == remote[:4].upper():

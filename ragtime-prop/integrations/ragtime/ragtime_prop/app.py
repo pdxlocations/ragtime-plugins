@@ -8,28 +8,35 @@ from ragtime_plugin import globus
 import webbrowser
 from ragtime_plugin import Plugin, ui, menu_item
 from . import VERSION
-from .charts import CHARTS, BASE, fetch_chart
+from .charts import BASE, fetch_chart
+from . import next_maps
 from .map_view import MapView
 from . import forecast, outlook
+from .kc2g import display, reliability
 from .planner import Planner, PAGES
 from .planning import bottleneck, stamp, transition, trend
 
+CHARTS = {**next_maps.TITLES, 'classic-muf':'Classic MUF', 'classic-fof2':'Classic foF2'}
 TAB = 'propagation'
 APP = 0xF102  # Experimental/local app ID; no over-the-air protocol.
 INTERVAL = 900
 
 
 class PropagationTab:
-    def __init__(self, plugin, fetch=fetch_chart, launch=None):
+    def __init__(self, plugin, fetch=None, launch=None):
         self.plugin, self.fetch = plugin, fetch
         self.launch = launch or self._thread
         self.planner = Planner(self)
         self.band = '20m'
+        self.muf_graph = False
         self.selected_hour = self.forecast_grid = None
         self.forecast_path = None
         self.alert = self.outlook_pending = False
         self.was_open = None
         self.kind = 'muf'
+        self.map_hour = 0
+        self.map_requests = {}
+        self.map_settings = {}
         self.charts = {}
         self.uploaded = set()
         self.busy = set()
@@ -41,6 +48,7 @@ class PropagationTab:
         self.map_view = MapView()
         self.stations = {}
         self.show_stations = self.show_labels = self.show_path = True
+        self.show_mhz = True
         self.age = '3600'
         self.press = None
         self.pending_call = ''
@@ -63,7 +71,7 @@ class PropagationTab:
         threading.Thread(target=fn, daemon=True, name='prop-chart').start()
 
     def ready(self):
-        self.plugin.set_menu([menu_item('prop-station-path', 'Show path MUF')])
+        self.plugin.set_menu([menu_item('prop-station-path', 'Show path forecast')])
         self.map_view.centre_home(self.plugin.locator)
         if self.plugin.has_tabs:
             self.show()
@@ -75,11 +83,16 @@ class PropagationTab:
     def toolbar(self):
         controls = self.view_controls()
         controls.insert(1, ui.button('grid', 'Grid…', tip='Enter a destination Maidenhead grid'))
+        if self.kind in CHARTS:
+            controls.insert(2, ui.menu('maps', 'Maps', [
+                ui.item(k, label, checked=self.kind==k) for k,label in CHARTS.items()]))
+            if self.kind in ('pr','bcr'):
+                controls.insert(3,self.planner.band_menu())
         return controls
 
     def view_controls(self):
         views = ui.choice('chart', [ui.option('muf', 'MUF'), ui.option('fof2', 'foF2'),
-                                    ui.option('forecast', 'Forecast')], value=self.kind if self.kind not in PAGES else None)
+                                    ui.option('forecast', 'Forecast')], value=self.kind if self.kind in ("muf","fof2","forecast") else None)
         if self.kind in PAGES:
             return self.planner.toolbar(views)
         if self.kind == 'forecast':
@@ -88,6 +101,7 @@ class PropagationTab:
                     ui.check('alert', 'Alert', self.alert, enabled=bool(self.plugin.path_overlay.remote),
                              tip='Notify on a predicted opening for this path and band'),
                     ui.menu('forecast-tools', 'More', [
+                        ui.item('muf-graph', 'Path MUF graph (MHz)', checked=self.muf_graph),
                         *self.planner.menu(), ui.separator(),
                         ui.item('segments','Hourly path details'),
                         ui.item('windows', 'Contact windows'),
@@ -99,6 +113,7 @@ class PropagationTab:
                     ui.item('aurora','NOAA aurora',checked=self.planner.layer=='aurora'),
                     ui.item('drap','NOAA D-layer absorption',checked=self.planner.layer=='drap'),
                     ui.item('stations', 'Stations', checked=self.show_stations),
+                    ui.item('mhz', 'MHz labels', checked=self.show_mhz),
                     ui.item('labels', 'Station labels', checked=self.show_labels),
                     ui.item('path', 'Selected path', checked=self.show_path),
                     ui.separator(), ui.item('clear-path', 'Clear path')]),
@@ -115,9 +130,14 @@ class PropagationTab:
             return []
         if self.kind == 'forecast':
             return [ui.slider('hour',0,24,value=self.selected_hour or 0,live=True,label='Hours ahead'),
-                    ui.label('Green in range · Amber near limit · Slate outside · Dot unknown'),
-                    ui.label('Click a cell for band and time. Dashed line = band frequency.')]
-        return [ui.label('Use Grid… or click the map or Globus for Path MUF. Shift-click to clear.'),
+                    ui.label(f'BCR % · Blue ≤{self.planner.threshold}% · Amber qualifies · Green ≥90% · Dot unknown'),
+                    ui.label('Path MUF in MHz · Band grid uses BCR' if self.muf_graph else
+                             'Blue = BCR · Pink = MUF probability · Dashed = BCR threshold')]
+        if self.kind in next_maps.TITLES:
+            return [ui.slider('map-hour',0,24,value=self.map_hour,label='Map hours ahead'),
+                    ui.label('Wheel to zoom · Drag to pan · Shift-click to clear the path'),
+                    ui.label('KC2G Next · WWROF · GIRO / INGV · Natural Earth')]
+        return [ui.label('Use Grid… or click the map or Globus for a forecast. Shift-click to clear.'),
                 ui.label('Map: wheel to zoom · drag to pan · Home centers your station · Full map shows the legend.'),
                 ui.label('Charts: KC2G · supported by WWROF · ionosonde data via GIRO / INGV'),
                 ui.label('MUF: 3000 km paths. foF2: vertical incidence / NVIS. Frequencies in MHz.')]
@@ -201,6 +221,8 @@ class PropagationTab:
         self.map_view.centre_home(self.plugin.locator)
         if self.kind in PAGES:
             self.planner.load()
+        if self.kind in next_maps.LOCAL:
+            self.refresh()
         self.update()
 
     def pointer(self, event):
@@ -247,7 +269,7 @@ class PropagationTab:
             overlay = self.plugin.path_overlay
             if overlay.path_error:
                 return 'Forecast unavailable · ' + overlay.path_error
-            return 'KC2G · 24 h short-path estimates in MHz · Refresh every 15 min'
+            return f'KC2G Next · SSB {self.planner.power:g} W · Isotropic · Residential noise · 3 kHz · 6 dB'
         chart = self.charts.get(self.kind)
         if self.kind in self.busy:
             return 'Refreshing chart…' + (' Previous chart remains visible.' if chart else '')
@@ -256,6 +278,8 @@ class PropagationTab:
         if chart:
             if chart.map_bounds is None:
                 return 'Retrieved ' + chart.fetched + ' · Full chart shown; geographic zoom unavailable for this chart.'
+            if chart.legend:
+                return 'KC2G Next · ' + chart.fetched + ' · Path summary uses current conditions'
             return 'Retrieved ' + chart.fetched + ' · Measurement/model time is printed on the chart.'
         return 'Waiting for chart'
 
@@ -290,7 +314,7 @@ class PropagationTab:
         self.forecast_grid = None
         self.check_alert()
         if overlay.result and overlay.remote:
-            self.planner.records.remember(overlay.key[0], overlay.remote, overlay.result)
+            self.planner.records.remember(overlay.key[0], overlay.remote, overlay.result,self.planner.power)
         if self.pending_call and (overlay.remote or overlay.call != self.pending_call):
             self.pending_call = ''
         if self.pending_call:
@@ -313,8 +337,14 @@ class PropagationTab:
     def select_band(self, band):
         if band != self.band:
             self.band = band
+            if self.kind in ('bcr','pr'):
+                self.refresh()
             self.alert = False
             self.was_open = None
+            overlay = self.plugin.path_overlay
+            if overlay.remote and self.planner.home:
+                overlay.draw(overlay.result,overlay.path_error)
+                return
         self.update()
 
     def check_alert(self):
@@ -324,14 +354,14 @@ class PropagationTab:
             return
         if abs(result.timestamp - overlay.clock()) > 3600:
             return
-        status = forecast.state(result.forecast[0], self.planner.freq)
+        status = forecast.state(result.forecast[0], self.planner.freq,self.planner.threshold)
         if status == 'unknown':
             return
         opened = status in ('inside', 'edge')
         notify = opened and self.was_open is False
         self.was_open = opened
         if notify:
-            self.plugin.tell(f'{overlay.call} · {self.band} predicted in range at '
+            self.plugin.tell(f'{overlay.call} · {self.band} predicted above {self.planner.threshold}% BCR at '
                              + stamp(result.timestamp,self.planner.local) + ' ' + self.planner.zone + '.',
                              title='Predicted band opening', tab=TAB)
 
@@ -341,9 +371,9 @@ class PropagationTab:
         if not result or not result.forecast or abs(result.timestamp - overlay.clock()) > 3600:
             text = 'Select a path with a current forecast first.'
         else:
-            runs = forecast.windows(result.forecast, self.planner.freq)
-            text = ('Longest in-range runs first · ' + self.planner.zone + '\n' + '\n'.join(forecast.window_label(r,self.planner.local) for r in runs)
-                    if runs else 'No in-range samples for this band.')
+            runs = forecast.windows(result.forecast, self.planner.freq,self.planner.threshold)
+            text = ('Longest qualifying runs first · ' + self.planner.zone + '\n' + '\n'.join(forecast.window_label(r,self.planner.local) for r in runs)
+                    if runs else 'No qualifying samples for this band.')
         self.plugin.tell(text, title=f'{self.band} · {overlay.call} · Predicted windows', tab=TAB)
 
     def details(self):
@@ -352,12 +382,12 @@ class PropagationTab:
             self.plugin.tell('Select a current path first.',tab=TAB)
             return
         hours = o.result.forecast
-        event, span = transition(hours,self.planner.freq,o.clock())
-        lines = [f'{event} · Duration {span}', 'Time · MUF · change/h · lowest reference segment']
+        event, span = transition(hours,self.planner.freq,o.clock(),self.planner.threshold)
+        lines = [f'{event} · Duration {span}', 'Time · OPMUF (MHz) · BCR · change/h (pp) · lowest segment']
         for i,hour in enumerate(hours):
             when = stamp(hour.timestamp,self.planner.local,'%H:%M')
-            lines.append(f'{when}   {hour.muf:.1f}   {trend(hours,i)}   {bottleneck(o.profile,hour.timestamp)}')
-        self.plugin.tell('\n'.join(lines),title='Hourly MHz · '+self.planner.zone,tab=TAB)
+            lines.append(f'{when}   {hour.mhz()}   {display(reliability([hour],self.planner.freq))}   {trend(hours,i,self.planner.freq)}   {bottleneck(o.profile,hour.timestamp,self.planner.freq)}')
+        self.plugin.tell('\n'.join(lines),title='Hourly BCR · '+self.planner.zone,tab=TAB)
 
     def show_outlook(self):
         if self.outlook_pending:
@@ -385,22 +415,51 @@ class PropagationTab:
             self.plugin.path_overlay.refresh(force=True, bypass_cache=True)
             return
         self.planner.load()
-        if kind not in CHARTS or kind in self.busy:
+        if kind not in CHARTS:
             return
+        settings = self.settings_for(kind)
+        if self.map_settings.get(kind) != settings:
+            self.charts.pop(kind,None)
+            self.errors.pop(kind,None)
+        if kind in self.busy:
+            self.update()
+            return
+        self.map_requests[kind] = settings
         self.busy.add(kind)
         self.update()
 
         def work():
             try:
-                chart = self.fetch(kind)
+                if self.fetch:
+                    chart = self.fetch(kind)
+                elif kind.startswith('classic-'):
+                    chart = fetch_chart(kind.removeprefix('classic-'))
+                else:
+                    chart = next_maps.fetch(kind,*settings)
             except Exception as exc:
                 self.plugin.call_soon(self.finished, kind, None, str(exc)[:220])
             else:
                 self.plugin.call_soon(self.finished, kind, chart, None)
         self.launch(work)
 
+    def settings_for(self, kind):
+        if kind not in next_maps.TITLES:
+            return ()
+        if kind not in next_maps.LOCAL:
+            return (self.map_hour,None,None,None)
+        return (self.map_hour,self.planner.home,self.band if kind in ('bcr','pr') else '20m',self.planner.power)
+
+    def superseded(self,kind):
+        if self.map_requests[kind] == self.settings_for(kind):
+            return False
+        self.busy.discard(kind)
+        self.charts.pop(kind,None)
+        if self.kind == kind:
+            self.refresh()
+        return True
+
     def finished(self, kind, chart, error):
-        if not self.plugin.running:
+        if not self.plugin.running or self.superseded(kind):
             return
         if error:
             self.busy.discard(kind)
@@ -409,6 +468,9 @@ class PropagationTab:
             return
 
         def uploaded(_):
+            if not self.plugin.running or self.superseded(kind):
+                return
+            self.map_settings[kind] = self.map_requests[kind]
             self.busy.discard(kind)
             self.charts[kind] = chart
             self.uploaded.add(kind)
@@ -465,10 +527,21 @@ class PropagationTab:
     def control(self, tab, control, value, what):
         if tab != TAB:
             return
+        if control == 'maps' and value in CHARTS:
+            self.switch(value)
+            return
+        if control == 'map-hour' and self.kind in next_maps.TITLES:
+            self.map_hour = min(24,max(0,int(value)))
+            self.refresh()
+            return
         if control == 'grid':
             self.enter_grid()
             return
         if self.planner.control(control, value):
+            return
+        if control == 'forecast-tools' and value == 'muf-graph':
+            self.muf_graph = not self.muf_graph
+            self.update()
             return
         if control == 'forecast-tools' and value == 'segments':
             self.details()
@@ -493,7 +566,7 @@ class PropagationTab:
             if value == 'clear-path':
                 self.plugin.path_overlay.selected('', '')
                 return
-            attr = {'stations': 'show_stations', 'labels': 'show_labels', 'path': 'show_path'}.get(value)
+            attr = {'mhz': 'show_mhz', 'stations': 'show_stations', 'labels': 'show_labels', 'path': 'show_path'}.get(value)
             if attr:
                 setattr(self, attr, not getattr(self, attr))
             self.update()
@@ -521,7 +594,7 @@ class PropagationTab:
             self.auto = bool(value)
             self.update()
         elif control == 'source':
-            url = BASE + ('/fof2/' if self.kind == 'fof2' else '/')
+            url = BASE + '/next/'
             self.launch(lambda: webbrowser.open(url))
         elif control == 'home':
             self.map_view.centre_home(self.plugin.locator)
@@ -608,8 +681,12 @@ class PropagationTab:
         available_height = max(1, canvas.height - banner)
         chart = self.charts.get(self.kind)
         if chart and self.kind in self.uploaded:
+            if chart.legend:
+                next_maps.legend(canvas,self.kind,chart,self.band,self.planner.power)
+                available_height = max(1,available_height-48)
             self.map_view.paint(canvas, chart, 'prop-' + self.kind,
-                                (0, banner, canvas.width, available_height), self.plugin.call, self.planner.image())
+                                (0, banner, canvas.width, available_height), self.plugin.call, self.planner.image(),
+                                show_mhz=self.show_mhz)
             self.map_view.overlays(canvas, self.visible_stations() if self.show_stations else [],
                                    self.plugin.path_overlay, self.show_labels, self.show_path)
         else:
@@ -619,7 +696,7 @@ class PropagationTab:
             canvas.translate(0, banner)
             canvas.text_colour('@face_text')
             canvas.font(22, bold=True)
-            canvas.text(24, 28, CHARTS[self.kind][0])
+            canvas.text(24, 28, CHARTS[self.kind])
             canvas.font(14)
             canvas.text(24, 76, 'Loading propagation chart…' if self.kind in self.busy else 'No chart loaded. Use Refresh to try again.')
             error = self.errors.get(self.kind)

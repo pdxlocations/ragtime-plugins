@@ -33,9 +33,16 @@ not change the license of Ragtime Prop's original code.
 Source-only archives contain the notices but do not bundle the renderer.
 Platform archives retain the renderer wheel's own metadata and license files.
 
+## Map geography
+
+- File: `ragtime_prop/countries-50m.json` from [world-atlas 2.0.2](https://github.com/topojson/world-atlas).
+- Copyright 2013–2019 Michael Bostock. See [LICENSE-WORLD-ATLAS](LICENSE-WORLD-ATLAS).
+- Geography adapted from [Natural Earth](https://www.naturalearthdata.com/about/terms-of-use/) public domain data.
+
 ## KC2G charts, predictions and upstream data
 
 - Service: https://prop.kc2g.com/ by Andrew KC2G.
+- Hourly data and color scales: [KC2G Next](https://prop.kc2g.com/next/).
 - Explanation: https://prop.kc2g.com/about/.
 - Acknowledgments: https://prop.kc2g.com/acknowledgments/.
 - Upstream model source: https://github.com/arodland/prop.

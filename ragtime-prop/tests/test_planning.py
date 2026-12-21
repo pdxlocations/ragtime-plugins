@@ -12,7 +12,7 @@ import test_forecast as fixtures
 from ragtime_prop import feeds
 from ragtime_prop.app import TAB
 from ragtime_prop.charts import png_size
-from ragtime_prop.path_muf import Prediction, parse_prediction
+from ragtime_prop.kc2g import Prediction, Cell, PathForecast
 from ragtime_prop.planning import (
     Records,
     bottleneck,
@@ -30,38 +30,43 @@ class PlanningTests(unittest.TestCase):
             r = Records(directory)
             r.save('TEST', 'CN85')
             ts = int(time.time())
-            result = parse_prediction([dict(fixtures.sample(0), ts=ts)], ts)
+            result = PathForecast(ts, (Prediction(ts, fixtures.sample(0).cells),))
             r.remember('FN31', 'CN85', result)
             r.remember('FN31', 'CN85', result)
+            self.assertFalse(r.history('FN31', 'CN85', ts, 14.175, 5))
             r.toggle()
             r.close()
             r = Records(directory)
             self.assertFalse(r.enabled)
             self.assertEqual(r.favorites, {'TEST': 'CN85'})
-            self.assertEqual(r.history('FN31', 'CN85', ts), [(ts, 20.0, 5.0)])
+            self.assertEqual(r.history('FN31', 'CN85', ts, 14.175), [(ts, 95.0, 99.0)])
             r.remember('FN31', 'CN84', result)
-            self.assertFalse(r.history('FN31', 'CN84', ts))
+            self.assertFalse(r.history('FN31', 'CN84', ts, 14.175))
             r.remove('TEST')
             self.assertFalse(r.favorites)
             r.close()
 
     def test_countdown_and_gaps(self):
-        hours = parse_prediction(
-            [fixtures.sample(i, m) for i, m in enumerate([10, 17, 20, 9])], 100000
-        ).forecast
-        self.assertEqual(transition(hours, 14, 100000), ('Opens 1h 00m', '2h 00m'))
-        self.assertEqual(transition(hours[1:], 14, 103600), ('Closes 2h 00m', '2h 00m'))
-        self.assertEqual(transition(hours[::2], 14, 100000), ('—', '—'))
-        self.assertEqual(trend(hours), '↑7.0')
-        self.assertEqual(trend(hours, 2), '↓11.0')
+        hours = [fixtures.sample(i, m) for i, m in enumerate([45, 52, 55, 44])]
+        self.assertEqual(transition(hours, 14.175, 100000), ('Opens 1h 00m', '2h 00m'))
+        self.assertEqual(transition(hours[1:], 14.175, 103600), ('Closes 2h 00m', '2h 00m'))
+        self.assertEqual(transition(hours[::2], 14.175, 100000), ('—', '—'))
+        self.assertEqual(trend(hours, 0, 14.175), '↑7.0')
+        self.assertEqual(trend(hours, 2, 14.175), '↓11.0')
         profile = Profile(
             (
                 Segment((0, 0), 'AA00', 'AB01', 1, forecast=hours),
-                Segment((0, 0), 'AB01', 'AC02', 2, forecast=(Prediction(103600, 11, 2),)),
+                Segment(
+                    (0, 0),
+                    'AB01',
+                    'AC02',
+                    2,
+                    forecast=(Prediction(103600, {14.175: Cell(11, 80, -120)}),),
+                ),
             )
         )
-        self.assertIn('S2 · 11.0', bottleneck(profile, 103600))
-        self.assertIn('partial', bottleneck(profile, 100000))
+        self.assertIn('S2 · 11.0', bottleneck(profile, 103600, 14.175))
+        self.assertIn('partial', bottleneck(profile, 100000, 14.175))
 
     def test_greyline_equinox(self):
         noon = datetime(2026, 3, 20, 12, tzinfo=timezone.utc).timestamp()
@@ -112,6 +117,18 @@ class PlannerUI(unittest.TestCase):
     def paint(self):
         return str(self.fake.paint(TAB, width=587, height=454))
 
+    def test_weak_samples_and_zero_history(self):
+        self.rows[:2] = [fixtures.sample(0, 0), fixtures.sample(1, 14.8)]
+        self.show()
+        self.control('forecast-tools', 'save')
+        ops = self.paint()
+        self.assertIn('#20334b', ops)
+        self.assertIn('#256899', ops)
+        self.control('tools', 'history')
+        with patch.object(self.tab.planner.records, 'history',
+                          return_value=[(100000, 14.8, 90), (13600, 0, 90)]):
+            self.assertIn('+14.8 pp', self.paint())
+
     def test_favorite_grid_and_select(self):
         self.show()
         self.control('forecast-tools', 'save')
@@ -133,7 +150,8 @@ class PlannerUI(unittest.TestCase):
         self.control('band', 'frequency')
         self.fake.answer_ask({'mhz': '14.074005'})
         self.fake.pump()
-        self.assertIn('14.074005', self.paint())
+        self.assertIn('20m · 14.175 MHz', self.paint())
+        self.assertNotIn('14.074005', self.paint())
         self.control('hour', 6)
         self.control('forecast-tools', 'local')
         self.assertIn('Local', self.paint())

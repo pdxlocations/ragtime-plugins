@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 import test_map_view as maps
 from ragtime_prop.app import TAB
-from ragtime_prop.path_muf import PathMUF
+from test_path_muf import result
 from ragtime_prop.profile import Profile, Segment
 
 
@@ -20,7 +20,7 @@ class StationOverlayTests(unittest.TestCase):
         maps.InteractionTests.setUp(self)
         self.tab = self.plugin.propagation
         self.overlay = self.plugin.path_overlay
-        self.overlay.fetch = lambda *_: PathMUF(21.5, int(time.time()))
+        self.overlay.fetch = lambda *_: result(21.5, int(time.time()))
         self.overlay.profile_fetch = lambda *_: Profile(())
 
     def test_direct_grid_updates_path_without_station_or_favorite(self):
@@ -86,7 +86,7 @@ class StationOverlayTests(unittest.TestCase):
         self.assertEqual(self.overlay.call, 'K7TEST')
         self.finish()
         ops = self.paint()
-        self.assertIn('Path MUF 21.5 MHz', str(ops))
+        self.assertIn('20m BCR 21.5%', str(ops))
         self.assertTrue(any(op[0] == 'lines' for op in ops))
         self.assertIn('Last heard', str(ops))
         self.event('down', 500, 400, shift=True)
@@ -125,16 +125,33 @@ class StationOverlayTests(unittest.TestCase):
         for x, y in self.view.positions(0, 0):
             self.assertAlmostEqual(self.view.location(x, y)[0], 0)
 
+    def test_sparse_readings_leave_path_and_markers_clear(self):
+        from dataclasses import replace
+        self.tab.charts['muf'] = replace(self.tab.charts['muf'], mhz_at=lambda *_: 26.7)
+        self.overlay.selected('DN83ir', 'DN83ir')
+        self.overlay.draw(result(74.6, 100000))
+        self.view.zoom = 8
+        for width, height in [(955, 540), (1910, 1080)]:
+            ops = self.paint(width, height)
+            labels = [op for op in ops if op[0] == 'text' and op[3] == '26.7']
+            self.assertGreater(len(labels), 0)
+            self.assertLessEqual(len(labels), 12)
+            for _, x, y, *_ in labels:
+                for left, top, right, bottom in self.view.occupied:
+                    self.assertFalse(left-18 <= x <= right+18 and top-9 <= y <= bottom+9)
+
     def test_segment_values_and_layer_toggle(self):
         self.overlay.selected('REMOTE', 'FN31pr')
-        self.overlay.profile = Profile((Segment((45, -120), 'CN85aa', 'FN31pr', 1500, 18.4, int(time.time())),))
-        self.overlay.draw(PathMUF(21.5, int(time.time())))
-        self.assertIn('S1 18.4 LOW', str(self.paint()))
+        self.overlay.profile = Profile((Segment((45, -120), 'CN85aa', 'FN31pr', 1500, 100000, forecast=result(18.4,100000).forecast),))
+        self.overlay.draw(result(21.5,100000))
+        self.assertIn('S1 18.4% LOW', str(self.paint()))
+        self.overlay.profile.segments[0].forecast[0].muf['opmuf'] = 24.1
+        self.assertIn('S1 OP 24.1 MHz', str(self.paint()))
         self.fake.control(TAB, 'layers', 'path')
         self.fake.pump()
         ops = self.paint()
         self.assertFalse(any(op[0] == 'lines' for op in ops))
-        self.assertFalse(any(op[0] == 'text' and 'S1 18.4 LOW' in op[3] for op in ops))
+        self.assertFalse(any(op[0] == 'text' and 'S1 18.4% LOW' in op[3] for op in ops))
 
     def test_station_menus_select_known_grid_from_both_lists(self):
         self.tab.remember('K7TEST', 'CN85aa')

@@ -1,6 +1,7 @@
 """Bounded HTTPS chart download and SVG rendering; no radio operations."""
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from typing import Callable
 import struct
 import re
 import math
@@ -21,6 +22,8 @@ class Chart:
     height: int
     fetched: str
     map_bounds: tuple = (0, 0, 1, 1)
+    legend: tuple = ()
+    mhz_at: Callable[[float, float], float | None] | None = None
 
 
 def rectangle_path(d):

@@ -1,12 +1,9 @@
 # Ragtime Prop
 
-A native propagation chart plugin for Ragtime. It displays KC2G's live **MUF
-(3000 km)** and **foF2 / NVIS** world maps inside a Propagation tab, retaining
-the original map labels, contours, station readings, timestamp and greyline.
-
-Ragtime Prop uses KC2G’s published charts and short-path predictions. It does not run its
-own ionospheric model. Internet access is required. Chart interpretation and
-upstream details: https://prop.kc2g.com/about/.
+Ragtime Prop adds a native **Propagation** tab with hourly color maps and
+path forecasts from [KC2G Next](https://prop.kc2g.com/next/). It renders
+the published model grids locally using the existing Ragtime plugin API.
+Internet access is required.
 
 ## Install from this checkout
 
@@ -40,24 +37,53 @@ This uses your configured home grid and updates the selected path across
 the maps, Globus and Forecast. No callsign or favorite is required.
 Cancel leaves the previous selection unchanged.
 
-- Choose **MUF** for 3000 km long-hop propagation, or **foF2** for
-  vertical-incidence critical frequency. Both charts use MHz.
-- **Refresh** retrieves the selected chart. Automatic refresh runs every
+### Color maps
+
+Choose **Maps** in the toolbar. The **MUF** and **foF2** buttons also
+open the two global maps directly. The legend stays visible as you zoom.
+Use **Map hours ahead** to move from the run time to +24 hours. The UTC
+time above the legend identifies the displayed map. The station path
+summary and optional NOAA overlays retain their own current times.
+
+| Map | Colors |
+| --- | --- |
+| MUF (3000 km) | Amateur band thresholds for the global 3000 km MUF |
+| foF2 | Critical frequency in MHz |
+| OPMUF | Operational MUF from your home grid, by band threshold |
+| Reliability | Basic circuit reliability by 10% steps on the chosen band |
+| Signal | Predicted signal on the chosen band in S units |
+| Best band | Band with highest reliability, fading between 50% and 10% BCR |
+
+The last four maps send the home grid and modeling parameters to KC2G.
+Use the band menu on Reliability and Signal, and **Plan → Model power**
+for power. The lowest MUF color includes values below 160m. Dark areas
+may also indicate missing data. The maps use Next’s discrete color scales,
+Natural Earth geography, UTC night shading and a white day/night boundary.
+
+MUF, OPMUF and foF2 show numeric MHz readings for the selected map hour.
+**Layers → MHz labels** toggles these readings. On MUF and OPMUF maps,
+path markers marked **OP** show current segment OPMUF when available.
+Orange still identifies the segment with the lowest current reliability.
+
+**Maps → Classic MUF** and **Classic foF2** retain the original SVG charts,
+including their station readings.
+
+- **Refresh** reloads the selected view. Related layers and hours reuse
+  downloaded grids for the same run. Automatic refresh runs every
   15 minutes while the tab is open and the checkbox is enabled.
 - The map starts zoomed to fill its canvas, centered on your configured
   station locator, with your callsign marked. Use the **mouse wheel** to zoom
   around the pointer and **drag with the left button** to pan. The map wraps
   horizontally across the dateline. **+ / −** zoom around the canvas centre.
 - **Home** (or a double-click on the map) restores the station-centered view.
-  **Full map** shows the complete original chart, including its title, axes
-  and colour legend. Zoomed views crop those margins to fill the canvas with
-  the geographic map. Wheel zoom works from Full map too.
+  **Full map** shows the world. Classic charts also show their original
+  margins, titles and axes in this view. Wheel zoom works from Full map too.
 - Your view survives chart refreshes, switching MUF/foF2 and reopening the
   tab. Changing your station locator returns to its Home view. Without a
   valid home locator the initial view is centered at 0° latitude/longitude.
-- **Open KC2G** opens the selected map on its original website.
-- A failed download keeps the previous chart visible with a warning. The
-  status bar shows retrieval time; the map itself shows its model timestamp.
+- **Open KC2G** opens [KC2G Next](https://prop.kc2g.com/next/).
+- A failed refresh keeps the previous chart for matching settings with a
+  warning. A different hour or station configuration requires a new map.
 
 Charts are interpolated estimates, not a guarantee of a working path.
 Read the upstream explanation for measurement age and uncertainty. The
@@ -66,28 +92,39 @@ plugin does not transmit, tune the radio, or exchange charts over the air.
 ## 24-hour forecast
 
 Enter a destination with **Grid…** or select one on a map or in Globus, then
-choose **Forecast**. The existing KC2G path request supplies up to 25 hourly
-samples. Blue shows maximum usable frequency (MUF), pink shows lowest usable
-frequency (LUF), and a dashed line marks the selected frequency when on scale.
-Click a cell or drag **Hours ahead** to inspect the time and MHz values. Each column represents
-one sample. Gaps stay empty.
+choose **Forecast**. [KC2G Next](https://prop.kc2g.com/next/) supplies
+hourly estimates for ten amateur bands from 160m to 10m, including 60m.
+Click a cell or drag **Hours ahead** to inspect an hour. Blue shows
+basic circuit reliability (BCR), pink shows MUF probability and the
+dashed line shows the BCR threshold. Predicted signal power is in dBW.
 
-The grid checks one representative frequency per band, independent of the dial.
-Use the band menu → **Set frequency…** for an exact value from 1.8 to 30 MHz.
-This adds a Custom row and applies the frequency to planning and alerts.
-The frequency is session-only. **More → Local time** uses the computer's
-time zone for forecast hours, windows, greyline times and history. The map
-and NOAA products retain UTC.
-The selected row's frequency appears below the grid. Green is within range,
-amber is within range and within 10% of either limit, slate is outside, and
-a dot marks missing data. These estimates do not account for your antenna,
-power or noise level.
-
-- **More → Contact windows** lists consecutive in-range samples, longest
-  first. Times are the first and last samples, not exact opening times.
-- **Alert** shows a Ragtime dialog when a refresh changes the selected band
-  from outside to in range. It starts off and resets when you change the
-  band or path or close the tab. Path refresh runs every 15 minutes
+- **OPMUF** shows KC2G’s operational maximum usable frequency for the
+  selected path in MHz. The map summary uses the current sample. Forecast
+  follows the hour slider. **More → Path MUF graph (MHz)** switches the
+  graph between percentages and the four planner curves (OPMUF, MUF10,
+  MUF50 and MUF90). Missing values leave gaps. The band grid, windows,
+  lowest qualifying band and alerts continue to use BCR.
+- **More → Model power** sets the modeled transmit power for the session.
+  The default is 100 W with Next’s usable SSB profile (3 kHz bandwidth,
+  6 dB required SNR), isotropic antennas and residential receiver noise.
+  These are modeling assumptions. The plugin never changes the radio.
+- **More → BCR threshold** sets the plugin’s session cutoff. A band qualifies
+  when BCR is strictly above the cutoff (default 50%). Qualifying cells are
+  green at 90% or higher and amber otherwise. Blue cells brighten as BCR rises
+  up to the cutoff. A dot means missing data. When space permits, the selected
+  band and hour show rounded BCR percentages. Select a cell for its precise value.
+- **Lowest qualifying band** is the lowest sampled band above the cutoff
+  at the selected hour. A dash means no qualifying sample. It cannot
+  establish the continuous lowest usable frequency (LUF).
+- **Find band by MHz…** selects the matching band. The display gives the
+  actual representative frequency modeled by KC2G. There is no interpolation
+  to an exact dial frequency. **More → Local time** switches planning times
+  to the computer’s time zone. NOAA and map timestamps remain UTC.
+- **More → Contact windows** ranks consecutive qualifying samples by length.
+  Times are the first and last samples, not exact opening times.
+- **Alert** shows a dialog on a transition above the cutoff. Changing
+  power or cutoff resets the baseline. Changing band or destination or
+  closing the tab turns alerts off. Path refresh runs every 15 minutes
   independently of map auto refresh.
 - **More → NOAA three-day outlook** fetches [NOAA SWPC's forecast](https://www.swpc.noaa.gov/products/3-day-forecast)
   on demand. Daily peak Kp and radio blackout probabilities are global.
@@ -96,22 +133,22 @@ power or noise level.
 
 ## Plan contacts
 
-Open **Plan** on either map, or **More** on Forecast. On a planning page
+Open **Plan** on any map, or **More** on Forecast. On a planning page
 the page name is the same menu. Select MUF, foF2 or Forecast to return.
 
 - **Save selected path** saves the destination under its current name.
   **Add favorite…** accepts a name and Maidenhead grid. Reusing a name
   replaces that entry. Up to 20 destinations are compared from your
   current home grid. Use **Remove** to delete one.
-- **Band planner** shows the current range, MUF and its change over the
-  next hour in MHz. Each strip runs from the nearest sample to +24 hours.
+- **Band planner** shows BCR and the next hour’s change in percentage
+  points. Each strip runs from the nearest sample to +24 hours.
   Click the row to select the station in Globus and open its forecast.
   The planner refreshes every 15 minutes while displayed.
 - **Next** counts down to the first sampled change. **Span** estimates
   remaining time in range or the length of the next opening. A dash means
   the available samples do not establish the transition. The countdown
   updates every minute. A sample can be nearly an hour from real time.
-- **Forecast → More → Hourly path details** compares the hourly MUF
+- **Forecast → More → Hourly path details** compares the hourly BCR
   trend and lowest available reference segment. Scrub the slider to see
   the lowest sample on wider panels. Segment values are independent
   estimates and do not establish the actual reflection points.
@@ -121,7 +158,8 @@ the page name is the same menu. Select MUF, foF2 or Forecast to return.
   two minutes. Shared twilight uses solar elevations from −6° through
   +3° at both ends. Terrain and local obstructions are excluded.
 - **History** compares recorded KC2G model samples for the selected grid
-  pair with the same hour a day earlier, when available. Recording is on
+  pair, band and modeled power with the same hour a day earlier. The delta
+  is in percentage points. Older MHz records are kept separate until expiry. Recording is on
   by default. Only the nearest sample from each path lookup is kept,
   including favorites queried by the planner. **Record** pauses storage,
   and **Clear…** deletes all recorded samples after confirmation.
@@ -148,7 +186,7 @@ planetary A, Kp and GOES 0.1–0.8 nm X-ray class with their individual
 dates or timestamps. Missing values are omitted. It refreshes every 15
 minutes while open.
 
-On either map, **Layers** toggles one NOAA overlay at a time. **Aurora**
+On any map, **Layers** toggles one NOAA overlay at a time. **Aurora**
 uses [OVATION](https://services.swpc.noaa.gov/json/ovation_aurora_latest.json)
 values from 5 in violet and 40 in pink. **D-layer absorption** uses
 [D-RAP](https://services.swpc.noaa.gov/text/drap_global_frequencies.txt)
@@ -157,12 +195,12 @@ The status bar gives the layer's valid time. These layers follow map
 zoom and pan, independently of the forecast slider. They give regional
 context and do not adjust KC2G's prediction.
 
-## Stations and Path MUF in the Propagation tab
+## Stations and path forecasts in the Propagation tab
 
 Click the propagation map to select a destination. A station dot selects its
 stored grid square; empty map selects the grid square under the pointer. The
-tab draws the great-circle path over the chart, with Path MUF at the midpoint
-or reference-segment values on longer paths. The summary shows the Path MUF,
+tab draws the great-circle path over the chart, with path BCR at the midpoint
+or reference-segment values on longer paths. The summary shows the path BCR,
 prediction time, approximate distance and initial bearing. Shift-click the
 map or choose **Layers → Clear path** to clear it. Dragging still pans.
 
@@ -175,7 +213,7 @@ on this map also shows its known last-heard age in the summary.
 
 This uses only Ragtime's existing plugin API. It cannot read Ragtime's full
 heard list, ordinary chat traffic, or historical station positions. It learns
-locations from station dots clicked on Globus (including the Path MUF context
+locations from station dots clicked on Globus (including the path BCR context
 menu) and from located messages delivered to this plugin's own application ID.
 Because this plugin does not transmit, those messages will normally be absent;
 globe selections are the primary way to populate the map. Globe locations are
@@ -185,7 +223,7 @@ limited to 500 stations and 24 hours; no callsign locations are guessed.
 Age filters refresh once per minute while the plugin runs.
 
 In **Recent work** or **Heard stations**, right-click a callsign and choose
-**Ragtime Prop → Show path MUF**. This opens the Propagation tab using the
+**Ragtime Prop → Show path forecast**. This opens the Propagation tab using the
 station's location already known to the plugin. If no location is known, a
 side panel lets you enter its 4- or 6-character grid; alternatively, select
 the station's dot on Globus. Entered grids are kept for this plugin run and
@@ -194,24 +232,26 @@ The existing callsign menu supplies only the callsign, with no locator or
 reception time. Ordinary row selections are not exposed to plugins, so this
 uses the existing right-click menu without changing Ragtime.
 
-The background **MUF · 3000 km** chart and the selected **Path MUF** are
+The background **MUF · 3000 km** chart and the selected **path BCR** are
 different model predictions. The station overlay also works over foF2.
 
-## Path MUF on Globus
+## Path MUF and reliability on Globus
 
 Click any point or station dot on Globus to draw a cyan great-circle path from your
-configured station locator. Short routes show **Path MUF in MHz** at the
-midpoint; longer routes show reference-segment readings as described below.
+configured station locator. A single midpoint label shows **whole-path OPMUF** in MHz
+or band BCR when OPMUF is unavailable. Hover over the route for BCR and
+time, the endpoints for station details, or a sample for segment predictions.
 **Shift-click** the globe to clear it. You can also right-click and choose
-**Ragtime Prop → Show path MUF here** or **Clear MUF path**.
+**Ragtime Prop → Show path forecast here** or **Clear forecast path**.
 This uses Ragtime's existing Globus API;
 no Ragtime host changes are required. Contact-list selection is not exposed
 by that API, so it does not trigger this feature.
 
-The plugin queries KC2G's `/api/ptp.json` short-path prediction for the two
-locations, chooses the prediction hour nearest the current UTC time and
-shows that time in the path's tooltip. This is a point-to-point model value,
-not a MUF(3000 km) chart reading or a guarantee that the path is usable.
+The plugin reads KC2G’s `/api/latest_run.json` and queries
+`/hfprop/planner.json` with the run ID, transmit and receive grids and
+modeled station settings. The planner table and its parallel `muf` array use UTC hour indices 0–23
+and a separate slot 24 for the last sample. The first sample uses the
+run target time. The original MUF(3000 km) and foF2 map images are separate.
 The destination is the centre of the six-character grid square at the clicked
 point. When selecting a station, click near its dot's centre, especially when
 the globe is zoomed out. Your station needs a valid configured grid locator.
@@ -226,24 +266,24 @@ the plugin therefore cannot widen the radius or snap to the true dot centre.
 The selected path refreshes every 15 minutes, including when the Propagation
 tab is closed. Recent predictions are cached for 15 minutes. Switching
 stations or clearing the path discards late replies. An unavailable or stale
-prediction displays **MUF unavailable**, never an old value as current.
+prediction displays **BCR unavailable**, never an old value as current.
 This makes HTTPS requests only; it does not send anything over radio.
 
 The Propagation tab shares this selection and has a white-on-dark path summary that stays readable
-regardless of globe lighting. It labels the end-to-end prediction **Path MUF**.
+regardless of globe lighting. It labels the end-to-end prediction **path BCR**.
 Ragtime's existing Globus API fixes globe label text to dark blue and does not
 offer text colour, outlines or background plates; the tab summary avoids that
 contrast limitation without changing Ragtime.
 
 For routes longer than 3000 km, the plugin also queries independent **reference
-segment MUFs**: approximately 3000 km segments along the same great circle,
-with centres inside the selected route. Up to seven samples are shown as
+segment BCR estimates**: approximately 3000 km segments along the same great circle,
+with centres inside the selected route. The summary lists up to seven samples as
 **S1**, **S2**, etc., in order from home to destination. The lowest available
-sample has an orange dot and **LOW** label. Longer routes get more samples;
+sample has an orange dot and **LOW** in its tooltip. Longer routes get more samples;
 near-3000 km routes get just one to avoid overlapping labels. These are
 point-to-point predictions for reference segments, **not local MUF chart
 readings or the actual reflection hops used by the whole-path model**. Their
-minimum is labelled **Lowest sampled segment**, not a replacement Path MUF.
+minimum is labelled **Lowest sampled segment**, not a replacement path BCR.
 The summary lists all values and flags partial data. Hover a sample for its
 prediction time. Endpoints are quantized to six-character grid squares, so
 segment lengths are approximate. Predictions use at most three simultaneous

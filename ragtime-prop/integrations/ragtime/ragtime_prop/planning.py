@@ -9,6 +9,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from .forecast import state
+from .kc2g import reliability
 from .path_muf import centre
 
 
@@ -17,13 +18,15 @@ def stamp(ts, local=False, fmt='%d %b %H:%M'):
     return (value.astimezone() if local else value).strftime(fmt)
 
 
-def trend(hours, index=0):
+def trend(hours, index, freq):
     if index + 1 >= len(hours) or not hours[index] or not hours[index + 1]:
         return '—'
     a, b = hours[index : index + 2]
     if b.timestamp - a.timestamp != 3600:
         return '—'
-    delta = b.muf - a.muf
+    if freq not in a.cells or freq not in b.cells:
+        return '—'
+    delta = b.cells[freq].bcr - a.cells[freq].bcr
     return ('↑' if delta > 0 else '↓' if delta < 0 else '=') + f'{abs(delta):.1f}'
 
 
@@ -32,7 +35,7 @@ def duration(seconds):
     return f'{hours}h {minutes:02}m'
 
 
-def transition(hours, freq, now):
+def transition(hours, freq, now, threshold=50):
     """Only report changes between adjacent, known samples."""
     if not hours or abs(hours[0].timestamp - now) > 3600:
         return '—', '—'
@@ -41,7 +44,7 @@ def transition(hours, freq, now):
     for i, hour in enumerate(hours):
         if i and hour.timestamp - hours[i - 1].timestamp != 3600:
             break
-        status = state(hour, freq)
+        status = state(hour, freq, threshold)
         if status == 'unknown':
             break
         if status == 'outside':
@@ -57,19 +60,19 @@ def transition(hours, freq, now):
     return event, span
 
 
-def bottleneck(profile, ts):
+def bottleneck(profile, ts, freq):
     if not profile or not profile.segments:
         return ''
     samples = []
     for i, segment in enumerate(profile.segments, 1):
-        match = next((h for h in segment.forecast if h.timestamp == ts), None)
-        if match:
-            samples.append((match.muf, i))
+        value = reliability(segment.forecast, freq, ts)
+        if value is not None:
+            samples.append((value, i))
     if not samples:
         return 'Segment data unavailable'
     value, index = min(samples)
     partial = ' (partial)' if len(samples) < len(profile.segments) else ''
-    return f'S{index} · {value:.1f} MHz' + partial
+    return f'S{index} · {value:.1f}%' + partial
 
 
 def elevation(ts, lat, lon):
@@ -139,7 +142,12 @@ class Records:
             self.db.execute('SELECT 1 FROM settings WHERE key=?', ('history_off',)).fetchone() is None
         )
         self.last = {}
-        self.write('DELETE FROM history WHERE ts < ?', (int(time.time()) - 30 * 86400,))
+        self.prune()
+
+    def prune(self):
+        cutoff = int(time.time()) - 30 * 86400
+        self.write('DELETE FROM history WHERE ts < ?', (cutoff,))
+        self.write('DELETE FROM circuits WHERE ts < ?', (cutoff,))
 
     @staticmethod
     def open(path):
@@ -148,6 +156,8 @@ class Records:
             db.executescript("""
         CREATE TABLE IF NOT EXISTS favorites(name TEXT PRIMARY KEY, grid TEXT);
         CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY);
+        CREATE TABLE IF NOT EXISTS circuits(home TEXT, grid TEXT, ts INTEGER, freq REAL, bcr REAL, pop REAL, watts REAL,
+                                           PRIMARY KEY(home,grid,ts,freq,watts));
         CREATE TABLE IF NOT EXISTS history(home TEXT, grid TEXT, ts INTEGER, muf REAL, luf REAL,
                                           PRIMARY KEY(home,grid,ts));
         """)
@@ -182,25 +192,34 @@ class Records:
         ):
             self.enabled = not self.enabled
 
-    def remember(self, home, grid, result):
+    def remember(self, home, grid, result, power=100):
         if not self.enabled or not result or not result.forecast:
             return
         h = result.forecast[0]
-        if self.last.get((home, grid)) == h:
+        if self.last.get((home, grid, power)) == h:
             return
-        if self.write(
-            'INSERT OR REPLACE INTO history VALUES (?,?,?,?,?)', (home, grid, h.timestamp, h.muf, h.luf)
-        ):
-            self.last[home, grid] = h
-            if len(self.last) > 64:
-                self.last.pop(next(iter(self.last)))
-            self.write('DELETE FROM history WHERE ts < ?', (int(time.time()) - 30 * 86400,))
+        try:
+            with self.db:
+                self.db.executemany(
+                    'INSERT OR REPLACE INTO circuits VALUES (?,?,?,?,?,?,?)',
+                    [
+                        (home, grid, h.timestamp, freq, c.bcr, c.pop, power)
+                        for freq, c in h.cells.items()
+                    ],
+                )
+        except sqlite3.Error:
+            self.warning = 'Could not save forecast history'
+            return
+        self.last[home, grid, power] = h
+        if len(self.last) > 64:
+            self.last.pop(next(iter(self.last)))
+        self.prune()
 
-    def history(self, home, grid, now):
+    def history(self, home, grid, now, freq, power=100):
         try:
             return self.db.execute(
-                'SELECT ts,muf,luf FROM history WHERE home=? AND grid=? AND ts>=? ORDER BY ts DESC',
-                (home, grid, now - 30 * 86400),
+                'SELECT ts,bcr,pop FROM circuits WHERE home=? AND grid=? AND ts>=? AND freq=? AND watts=? ORDER BY ts DESC',
+                (home, grid, now - 30 * 86400, freq, power),
             ).fetchall()
         except sqlite3.Error:
             self.warning = 'History unavailable'

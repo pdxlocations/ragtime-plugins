@@ -1,7 +1,8 @@
-"""Reference-segment MUF predictions along a great circle; no host changes."""
+"""Reference-segment BCR predictions along a great circle; no host changes."""
 from dataclasses import dataclass
 import math
-from .path_muf import centre, fetch_path_muf
+from .path_muf import centre
+from .kc2g import fetch_path
 from ragtime_plugin import globus
 
 
@@ -11,7 +12,6 @@ class Segment:
     home: str
     remote: str
     km: float
-    mhz: float | None = None
     timestamp: int | None = None
     error: str = ''
     forecast: tuple = ()
@@ -59,14 +59,14 @@ def reference_segments(home, remote):
                  for km in centres)
 
 
-def fetch_profile(home, remote, fetch=fetch_path_muf):
+def fetch_profile(home, remote, fetch=fetch_path):
     from concurrent.futures import ThreadPoolExecutor
     from dataclasses import replace
     segments = reference_segments(home, remote)
     def predict(segment):
         try:
             result = fetch(segment.home, segment.remote)
-            return replace(segment, mhz=result.mhz, timestamp=result.timestamp, forecast=result.forecast)
+            return replace(segment, timestamp=result.timestamp, forecast=result.forecast)
         except Exception as exc:
             return replace(segment, error=str(exc))
     with ThreadPoolExecutor(max_workers=3, thread_name_prefix='prop-segment') as pool:

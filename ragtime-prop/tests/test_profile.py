@@ -2,7 +2,8 @@ from dataclasses import replace
 import math
 import unittest
 import test_path_muf as fixtures
-from ragtime_prop.path_muf import PathMUF, LAYER
+from ragtime_prop.path_muf import LAYER
+from test_path_muf import result
 from ragtime_prop.profile import (Profile, reference_segments, fetch_profile,
                                   route_geometry, along_route)
 
@@ -35,12 +36,12 @@ class GeometryTests(unittest.TestCase):
         def fetch(a, b):
             if a == segments[1].home:
                 raise OSError('offline')
-            return PathMUF(12 if a == segments[0].home else 20, 100000)
+            return result(12 if a == segments[0].home else 20, 100000)
         profile = fetch_profile('CN85pm', 'JO22ab', fetch)
-        self.assertEqual(profile.segments[0].mhz, 12)
-        self.assertIsNone(profile.segments[1].mhz)
+        self.assertEqual(profile.segments[0].forecast[0].cells[14.175].bcr, 12)
+        self.assertFalse(profile.segments[1].forecast)
         self.assertEqual(profile.segments[1].error, 'offline')
-        self.assertEqual(profile.segments[-1].mhz, 20)
+        self.assertEqual(profile.segments[-1].forecast[0].cells[14.175].bcr, 20)
 
 
 class ProfileTests(unittest.TestCase):
@@ -51,7 +52,7 @@ class ProfileTests(unittest.TestCase):
         fixtures.PathTests.setUp(self)
         self.segments = reference_segments('CN85pm', 'JO22ab')
         self.overlay.profile_fetch = lambda *_: Profile(tuple(
-            replace(s, mhz=10+i, timestamp=100000) for i, s in enumerate(self.segments)))
+            replace(s, forecast=result(10+i,100000).forecast, timestamp=100000) for i, s in enumerate(self.segments)))
 
     def test_profile_labels_and_lowest_summary_are_separate_from_path(self):
         self.click('PA0ABC', 'JO22ab')
@@ -59,24 +60,45 @@ class ProfileTests(unittest.TestCase):
         marks = self.fake.globus_layers[LAYER]['marks']
         samples = [m for m in marks if m.get('id', '').startswith('segment-')]
         self.assertEqual(len(samples), len(self.segments))
-        self.assertIn('LOW', samples[0]['label'])
+        self.assertEqual([m['label'] for m in marks if 'label' in m], ['20m BCR 21.5%'])
         self.assertEqual(samples[0]['colour'], '#ffb347')
-        self.assertIn('MUF 10.0 MHz', samples[0]['tip'])
+        self.assertIn('BCR 10.0%', samples[0]['tip'])
         self.assertIn('LOW', samples[0]['tip'])
         self.assertIn('UTC', samples[0]['tip'])
-        self.assertIn('MUF 11.0 MHz', samples[1]['tip'])
+        self.assertIn('BCR 11.0%', samples[1]['tip'])
         self.assertTrue(all(len(m['tip']) <= 80 for m in samples))
         summary = str(self.plugin.propagation.path_lines)
-        self.assertIn('Path MUF 21.5 MHz', summary)
-        self.assertIn('Lowest sampled segment: 10.0 MHz', summary)
+        self.assertIn('20m BCR 21.5%', summary)
+        self.assertIn('Lowest sampled segment: 10.0%', summary)
         self.assertIn('~3000 km', summary)
         ops = self.fake.paint('propagation', width=800, height=600)
         self.assertIn(['textcolour', '#ffffff'], ops)
-        self.assertTrue(any(op[0] == 'text' and 'Path MUF 21.5' in str(op) for op in ops))
+        self.assertTrue(any(op[0] == 'text' and '20m BCR 21.5' in str(op) for op in ops))
+
+    def test_one_globe_label_uses_path_muf_even_with_segment_samples(self):
+        self.click('RM9', 'DN99nf')
+        self.finish()
+        path = result(33.5, 100000)
+        path.forecast[0].muf['opmuf'] = 25.3
+        segment = result(19, 100000)
+        segment.forecast[0].muf['opmuf'] = 18.4
+        for n in (0, 1, 2, 3):
+            self.overlay.profile = Profile(tuple(
+                replace(s, forecast=segment.forecast, timestamp=100000) for s in self.segments[:n]))
+            self.overlay.draw(path)
+            self.fake.pump()
+            marks = self.fake.globus_layers[LAYER]['marks']
+            self.assertEqual([m['label'] for m in marks if 'label' in m], ['OPMUF 25.3 MHz'])
+            tips = {m['id']: m['tip'] for m in marks}
+            self.assertIn('RM9', tips['station'])
+            self.assertIn('33.5%', tips['route'])
+            if n:
+                self.assertIn('Segment OPMUF 18.4 MHz', tips['segment-1'])
+            self.assertEqual('muf' in tips, n % 2 == 0)
 
     def test_partial_profile_does_not_claim_complete_minimum(self):
         self.overlay.profile_fetch = lambda *_: Profile((
-            replace(self.segments[0], mhz=12, timestamp=100000),
+            replace(self.segments[0], forecast=result(12,100000).forecast, timestamp=100000),
             replace(self.segments[1], error='offline')))
         self.click()
         self.finish()
@@ -85,13 +107,13 @@ class ProfileTests(unittest.TestCase):
         self.assertEqual(len(self.overlay.profile_cache), 0)
         marks = self.fake.globus_layers[LAYER]['marks']
         unavailable = next(m for m in marks if m.get('id') == 'segment-2')
-        self.assertIn('MUF unavailable', unavailable['tip'])
+        self.assertIn('BCR unavailable', unavailable['tip'])
 
     def test_failed_whole_path_does_not_hide_available_segments(self):
         self.fail = True
         self.click()
         self.finish()
-        self.assertIn('MUF unavailable', str(self.plugin.propagation.path_lines))
+        self.assertIn('BCR unavailable', str(self.plugin.propagation.path_lines))
         self.assertIn('Lowest sampled segment', str(self.plugin.propagation.path_lines))
 
     def test_clear_removes_readable_summary_too(self):

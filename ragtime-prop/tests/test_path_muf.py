@@ -7,7 +7,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'integrations/ragti
 from ragtime_plugin.fake import FakeRagtime
 from ragtime_prop.app import make_plugin
 from ragtime_prop.profile import Profile
-from ragtime_prop.path_muf import LAYER, PathMUF, parse_prediction, midpoint, centre, INTERVAL
+from ragtime_prop.path_muf import LAYER, midpoint, centre, INTERVAL
+
+
+from ragtime_prop.kc2g import PathForecast, Cell, Prediction, parse_prediction
+
+
+def result(bcr, ts):
+    return PathForecast(ts,(Prediction(ts,{14.175: Cell(bcr,92,-132)}),))
 
 
 class PathTests(unittest.TestCase):
@@ -19,7 +26,7 @@ class PathTests(unittest.TestCase):
             self.fetches.append((home, remote))
             if self.fail:
                 raise OSError('Prediction offline')
-            return PathMUF(21.5, 100000)
+            return result(21.5, 100000)
         self.plugin = make_plugin(path_fetch=fetch, profile_fetch=lambda *_: Profile(()), launch=self.jobs.append)
         self.fake = FakeRagtime(call='AG7EW', locator='CN85pm')
         self.fake.attach(self.plugin)
@@ -49,7 +56,7 @@ class PathTests(unittest.TestCase):
         marks = self.fake.globus_layers[LAYER]['marks']
         self.assertEqual(self.fetches, [('CN85pm', 'FN31pq')])
         self.assertTrue(any(m.get('to') == {'locator': 'FN31pq'} for m in marks))
-        self.assertTrue(any(m.get('label') == 'Path MUF 21.5 MHz' for m in marks))
+        self.assertTrue(any(m.get('label') == '20m BCR 21.5%' for m in marks))
 
     def test_context_menu_selects_point_and_clears_pending_path(self):
         self.fake.globus_menu('prop-path-select', 41.7, -72.7)
@@ -74,8 +81,8 @@ class PathTests(unittest.TestCase):
         path = next(m for m in layer['marks'] if m['kind'] == 'path')
         self.assertEqual(path['from'], {'locator': 'CN85pm'})
         self.assertEqual(path['to'], {'locator': 'FN31pr'})
-        self.assertIn('Path MUF 21.5 MHz', path['tip'])
-        self.assertTrue(any(m.get('label') == 'Path MUF 21.5 MHz' for m in layer['marks']))
+        self.assertIn('20m BCR 21.5%', path['tip'])
+        self.assertTrue(any(m.get('label') == '20m BCR 21.5%' for m in layer['marks']))
         self.assertEqual(self.fake.sent, [])
 
     def test_old_reply_cannot_replace_new_station(self):
@@ -83,7 +90,7 @@ class PathTests(unittest.TestCase):
         self.click('K7ABC', 'CN87')
         self.finish()
         self.assertEqual(self.fetches, [('CN85pm', 'FN31pr')])
-        self.assertNotIn('Path MUF 21.5 MHz', str(self.fake.globus_layers[LAYER]))
+        self.assertNotIn('20m BCR 21.5%', str(self.fake.globus_layers[LAYER]))
         self.finish()
         self.assertIn('CN87', str(self.fake.globus_layers[LAYER]))
         self.assertNotIn('FN31pr', str(self.fake.globus_layers[LAYER]))
@@ -116,7 +123,7 @@ class PathTests(unittest.TestCase):
         self.fail = True
         self.finish()
         marks = self.fake.globus_layers[LAYER]['marks']
-        self.assertTrue(any(m.get('label') == 'MUF unavailable' for m in marks))
+        self.assertTrue(any(m.get('label') == 'BCR unavailable' for m in marks))
         self.assertNotIn('21.5', str(marks))
 
     def test_click_retries_failure_and_coalesces_pending_requests(self):
@@ -128,7 +135,7 @@ class PathTests(unittest.TestCase):
         self.fail = False
         self.click()
         self.finish()
-        self.assertIn('Path MUF 21.5 MHz', str(self.fake.globus_layers[LAYER]))
+        self.assertIn('20m BCR 21.5%', str(self.fake.globus_layers[LAYER]))
 
     def test_click_on_own_label_keeps_path(self):
         self.click()
@@ -175,7 +182,7 @@ class PathTests(unittest.TestCase):
         self.fake.advance(INTERVAL)
         self.finish()
         self.assertEqual(len(self.fetches), 2)
-        self.assertIn('Path MUF 21.5 MHz', str(self.fake.globus_layers[LAYER]))
+        self.assertIn('20m BCR 21.5%', str(self.fake.globus_layers[LAYER]))
 
     def test_multiline_failure_remains_a_valid_globus_layer(self):
         def failed(*_):
@@ -183,24 +190,48 @@ class PathTests(unittest.TestCase):
         self.overlay.fetch = failed
         self.click()
         self.finish()
-        self.assertIn('MUF unavailable', str(self.fake.globus_layers[LAYER]))
+        self.assertIn('BCR unavailable', str(self.fake.globus_layers[LAYER]))
 
     def test_host_without_globus_does_not_use_globus_api(self):
         self.plugin.has_globus = False
         self.overlay.ready()
         self.click()
         self.finish()
-        self.assertIn('Path MUF 21.5 MHz', str(self.plugin.propagation.path_lines))
+        self.assertIn('20m BCR 21.5%', str(self.plugin.propagation.path_lines))
         self.assertNotIn(LAYER, self.fake.globus_layers)
 
-    def test_selects_nearest_hour_and_rejects_stale_or_invalid(self):
-        rows = [{'ts': 100000, 'metrics': {'muf_sp': 18.4}},
-                {'ts': 103600, 'metrics': {'muf_sp': 22.1}}]
-        self.assertEqual(parse_prediction(rows, 103000).mhz, 22.1)
-        for data, now in [(rows, 200000), ([], 100000),
-                          ([{'ts': 100000, 'metrics': {'muf_sp': float('nan')}}], 100000)]:
+    def test_next_utc_wrap_final_slot_and_failures(self):
+        start = 23*3600+2700
+        data = dict(run_info=dict(run_id=7,target_time=start), bands=[['20m',14.175]],
+                    table=[[dict(bcr=i,pop=80,pr=-123) for i in range(25)]])
+        data['muf'] = [dict(opmuf=i+5, muf10=i+4, muf50=i+3, muf90=i+2) for i in range(25)]
+        hours = parse_prediction(data,start,(7,start)).forecast
+        for hour in hours:
+            bcr = hour.cells[14.175].bcr
+            self.assertEqual(hour.muf,dict(opmuf=bcr+5, muf10=bcr+4, muf50=bcr+3, muf90=bcr+2))
+        self.assertEqual([h.cells[14.175].bcr for h in hours], [23,*range(23),24])
+        self.assertEqual(hours[-1].timestamp,start+24*3600)
+        with self.assertRaises(ValueError):
+            parse_prediction(data,start,(8,start))
+        for bad, now in [(data,start+3601),([],start),({'error':'offline'},start),
+                         (dict(data, table=[[dict(bcr=float('nan'))]]),start)]:
             with self.assertRaises(ValueError):
-                parse_prediction(data, now)
+                parse_prediction(bad,now)
+        data['table'][0].pop()
+        self.assertFalse(parse_prediction(data,start).forecast[-1].cells)
+
+    def test_missing_or_invalid_muf_preserves_band_data(self):
+        data = dict(run_info=dict(target_time=86400), bands=[['20m', 14.175]],
+                    table=[[dict(bcr=73, pop=94, pr=-120)] * 25])
+        for muf in (None, {}, [], [None], [dict(opmuf=-1, muf50=True, muf90=float('nan'), muf10='10')]):
+            hours = parse_prediction(dict(data, muf=muf), 86400).forecast
+            self.assertEqual(hours[0].muf, {})
+            self.assertEqual(hours[0].cells[14.175].bcr, 73)
+        data['muf'] = [dict(muf50=12.3)] * 24
+        hours = parse_prediction(data, 86400).forecast
+        self.assertEqual(hours[0].mhz(), '—')
+        self.assertEqual(hours[0].mhz('muf50'), '12.3')
+        self.assertFalse(hours[24].muf)
 
     def test_midpoint_crosses_dateline_and_locators_use_centres(self):
         self.assertEqual(centre('CN85'), (45.5, -123.0))

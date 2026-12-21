@@ -7,17 +7,18 @@ Plugins for [Ragtime](https://github.com/baitisj/ragtime), maintained by
 
 [Ragtime Prop](ragtime-prop/README.md) adds a native **Propagation** tab with:
 
-- Live KC2G MUF (3000 km) and foF2/NVIS charts, with pan, zoom and a home marker.
-- Great-circle paths, point-to-point Path MUF, distance and initial bearing.
-- Reference-segment MUF predictions on paths longer than 3000 km.
-- 24-hour path forecasts with MUF and LUF curves, a band grid, predicted
+- KC2G Next color maps for MUF, foF2, operational MUF, reliability, signal
+  and best band, with a 24-hour slider and optional classic charts.
+- Great-circle paths, KC2G Next operational MUF, band reliability, distance and initial bearing.
+- Reference-segment reliability predictions on paths longer than 3000 km.
+- 24-hour path forecasts with selectable MUF and reliability graphs, a band grid, predicted
   contact windows, optional opening alerts and an on-demand NOAA outlook.
-- A multi-station band planner, custom frequencies, greyline predictions,
+- A multi-station band planner, adjustable model power and reliability threshold, greyline predictions,
   hourly segment trends and local path history.
 - WSPR and PSK Reporter observations, NOAA solar conditions and switchable
   aurora and D-region absorption layers.
 - Station overlays, age filters and layer controls.
-- **Ragtime Prop → Show path MUF** in station and Recent work right-click menus.
+- **Ragtime Prop → Show path forecast** in station and Recent work right-click menus.
 
 The plugin uses Ragtime's existing plugin API; it requires no host changes.
 The API does not expose the full heard list. Station locations come from globe

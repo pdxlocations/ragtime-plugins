@@ -1,6 +1,7 @@
 """Pan/zoom a rectangular geographic chart through the existing canvas API."""
 import math
 from ragtime_plugin import globus
+from .kc2g import display
 
 
 class MapView:
@@ -29,10 +30,13 @@ class MapView:
             half = self.viewport[3] / (2 * self.world[1])
             self.v = min(max(self.v, half), 1-half) if half < .5 else .5
 
-    def paint(self, canvas, chart, image, viewport, call='Home', layer=None):
+    def paint(self, canvas, chart, image, viewport, call='Home', layer=None, show_mhz=True):
         self.origin = None
         self.hits = []
         self.viewport = viewport
+        self.occupied = []
+        self.sample = chart.mhz_at if show_mhz else None
+        self.muf_map = image in ('prop-muf', 'prop-opmuf')
         x, y, width, height = viewport
         if chart.map_bounds is None:
             # A valid chart must remain visible even if its producer changes
@@ -85,24 +89,53 @@ class MapView:
                 if layer:
                     canvas.image(layer, tx, oy, ww, wh)
                 canvas.pop()
-            if self.home:
-                lat, lon = self.home
-                hu, hv = (lon+180)/360, (90-lat)/180
-                hx = x+width/2+((hu-self.u+.5) % 1-.5)*ww
-                hy = y+height/2+(hv-self.v)*wh
-                canvas.pen('#ffffff', 2)
-                canvas.brush('#153568')
-                canvas.circle(hx, hy, 5)
-                canvas.font(13, bold=True)
-                label = (call or 'Home')[:32]
-                label_width = len(label)*9+12
-                lx = min(max(x, hx+10), max(x, x+width-label_width))
-                canvas.pen(None)
-                canvas.brush('#ffffff')
-                canvas.rect(lx, hy-10, label_width, 22, 3)
-                canvas.text_colour('#153568')
-                canvas.text(lx+6, hy-7, label)
+        if self.home and not self.overview:
+            lat, lon = self.home
+            hu, hv = (lon+180)/360, (90-lat)/180
+            hx = x+width/2+((hu-self.u+.5) % 1-.5)*ww
+            hy = y+height/2+(hv-self.v)*wh
+            canvas.pen('#ffffff', 2)
+            canvas.brush('#153568')
+            canvas.circle(hx, hy, 5)
+            canvas.font(13, bold=True)
+            label = (call or 'Home')[:32]
+            label_width = len(label)*9+12
+            lx = min(max(x, hx+10), max(x, x+width-label_width))
+            canvas.pen(None)
+            canvas.brush('#ffffff')
+            self.occupied.append((min(hx-5, lx), hy-10, max(hx+5, lx+label_width), hy+12))
+            canvas.rect(lx, hy-10, label_width, 22, 3)
+            canvas.text_colour('#153568')
+            canvas.text(lx+6, hy-7, label)
         canvas.pop()
+
+    def frequency_labels(self, canvas, sample):
+        # Anchor readings to geography so they move with the map while panning.
+        x, y, w, h = self.viewport
+        ox, oy = self.origin
+        ww, wh = self.world
+        cols = max(1, int(ww / max(175, w / 4)))
+        rows = max(1, int(wh / max(120, h / 3)))
+        dx, dy = ww / cols, wh / rows
+        left = ox + dx / 2
+        top = oy + dy / 2
+        canvas.pen(None)
+        canvas.brush('#102238bb')
+        canvas.text_colour('#ffffff')
+        canvas.font(12, bold=True)
+        for j in range(math.ceil((y+10-top)/dy), math.ceil((y+h-10-top)/dy)):
+            py = top + j * dy
+            for i in range(math.ceil((x+20-left)/dx), math.ceil((x+w-20-left)/dx)):
+                px = left + i * dx
+                # Allow for the 36 x 18 chip and a gap around the route and labels.
+                if any(left_edge-26 <= px <= r+26 and t-17 <= py <= b+17
+                       for left_edge, t, r, b in self.occupied):
+                    continue
+                point = self.location(px, py)
+                value = sample(*point) if point else None
+                if value is not None:
+                    canvas.rect(px-18, py-9, 36, 18, 4)
+                    canvas.text(px, py, f'{value:.1f}', 'c')
 
     def positions(self, lat, lon):
         if not self.origin or not self.world:
@@ -151,37 +184,51 @@ class MapView:
                 bx, by = ox+(lon+180)/360*ww, oy+(90-b[0])/180*wh
                 tiles = [-1, 0, 1] if self.overview else range(math.floor((x-max(ax,bx))/ww), math.ceil((x+w-min(ax,bx))/ww)+1)
                 for tile in tiles:
-                    canvas.line(ax+tile*ww, ay, bx+tile*ww, by)
-            available = [s for s in overlay.profile.segments if s.mhz is not None] if overlay.profile else []
-            low = min(available, key=lambda s: s.mhz) if available else None
-            if not overlay.profile or not overlay.profile.segments:
-                label = ('Path MUF %.1f MHz' % overlay.result.mhz if overlay.result else
-                         'MUF unavailable' if overlay.path_error else 'MUF loading…')
+                    x1, x2 = ax+tile*ww, bx+tile*ww
+                    canvas.line(x1, ay, x2, by)
+                    if self.sample:
+                        self.occupied.append((min(x1,x2), min(ay,by), max(x1,x2), max(ay,by)))
+            values, low = overlay.segment_values()
+            if not values:
+                label = overlay.path_label()
                 for px, py in self.positions(*along_route(geometry, geometry[3]/2)):
                     self.marker(canvas, px, py, label, '#5bc9ff')
             for i, segment in enumerate(overlay.profile.segments if overlay.profile else (), 1):
                 for px, py in self.positions(*segment.at):
-                    self.marker(canvas, px, py, 'S%d %s%s' % (i, '%.1f' % segment.mhz if segment.mhz is not None else '—', ' LOW' if segment is low else ''), '#ffb347' if segment is low else '#5bc9ff')
+                    label = f'S{i} {display(values[i-1])}' + (' LOW' if i-1 == low else '')
+                    if self.muf_map:
+                        ts = overlay.result.timestamp if overlay.result else segment.timestamp
+                        sample = next((s for s in segment.forecast if s.timestamp == ts), None)
+                        if sample and 'opmuf' in sample.muf:
+                            label = f'S{i} OP {sample.mhz()} MHz'
+                    self.marker(canvas, px, py, label, '#ffb347' if i-1 == low else '#5bc9ff')
             for px, py in self.positions(*centre(overlay.remote)):
                 self.marker(canvas, px, py, overlay.call, '#5bc9ff')
         for station in stations:
             for px, py in self.positions(*centre(station['locator'])):
                 self.marker(canvas, px, py, station['call'] if labels else '', station['colour'])
                 self.hits.append((px, py, station))
+        if self.sample:
+            self.frequency_labels(canvas, self.sample)
         canvas.pop()
 
-    @staticmethod
-    def marker(canvas, x, y, label, colour):
+    def marker(self, canvas, x, y, label, colour):
         canvas.pen('#122238', 2)
         canvas.brush(colour)
         canvas.circle(x, y, 5)
+        self.occupied.append((x-5, y-5, x+5, y+5))
         if label:
             canvas.pen(None)
             canvas.brush('#ffffff')
-            canvas.rect(x+8, y-11, len(label)*9+12, 22, 3)
+            left, top, w, h = self.viewport
+            width = len(label)*9+12
+            lx = x+8 if x+8+width <= left+w else max(left, x-8-width)
+            ly = max(top, min(y-11, top+h-22))
+            self.occupied.append((lx, ly, lx+width, ly+22))
+            canvas.rect(lx, ly, width, 22, 3)
             canvas.text_colour('#153568')
             canvas.font(13, bold=True)
-            canvas.text(x+14, y-8, label)
+            canvas.text(lx+6, ly+3, label)
 
     def zoom_at(self, factor, x=None, y=None):
         if not self.viewport or not self.world:

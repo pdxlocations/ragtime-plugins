@@ -6,11 +6,12 @@ import test_path_muf as fixtures
 from ragtime_prop.app import TAB
 from ragtime_prop.forecast import state, windows
 from ragtime_prop.outlook import parse_outlook
-from ragtime_prop.path_muf import parse_prediction
+from ragtime_prop.kc2g import Prediction, Cell, PathForecast, BANDS
+from ragtime_prop.forecast import lowest_band
 
 
-def sample(i, muf=20, luf=5):
-    return {'ts': 100000 + 3600 * i, 'metrics': {'muf_sp': muf, 'luf_sp': luf}}
+def sample(i, bcr=95, pop=99):
+    return Prediction(100000 + 3600 * i, {f: Cell(bcr, pop, -135) for f in BANDS.values()})
 
 
 class ForecastTests(unittest.TestCase):
@@ -22,7 +23,14 @@ class ForecastTests(unittest.TestCase):
         fixtures.PathTests.setUp(self)
         self.tab = self.plugin.propagation
         self.rows = [sample(i) for i in range(25)]
-        self.overlay.fetch = lambda *_: parse_prediction(self.rows, self.now)
+
+        def fetch(*_):
+            hours = tuple(h for h in self.rows if h.timestamp >= self.now)
+            if not hours:
+                raise ValueError('No samples')
+            return PathForecast(hours[0].timestamp, hours)
+
+        self.overlay.fetch = fetch
 
     def control(self, name, value=None):
         self.fake.control(TAB, name, value)
@@ -33,19 +41,37 @@ class ForecastTests(unittest.TestCase):
         self.finish()
         self.control('chart', 'forecast')
 
+    def test_muf_graph_follows_hour_without_changing_bcr(self):
+        self.rows = [
+            Prediction(h.timestamp, h.cells, dict(opmuf=15 + i, muf10=14 + i, muf50=12 + i, muf90=9 + i))
+            for i, h in enumerate(self.rows)
+        ]
+        self.show()
+        self.assertIn('OPMUF 15.0 MHz', str(self.tab.path_lines))
+        self.control('hour', 24)
+        self.assertIn('OPMUF 39.0 MHz', str(self.fake.paint(TAB)))
+        self.control('forecast-tools', 'muf-graph')
+        for w, h in [(330, 310), (587, 454)]:
+            ops = str(self.fake.paint(TAB, width=w, height=h))
+            for text in ('MUF10 38.0', 'MUF50 36.0', 'MUF90 33.0', 'OPMUF 39.0', 'BCR 95.0%'):
+                self.assertIn(text, ops)
+        self.control('forecast-tools', 'muf-graph')
+        self.assertNotIn('MUF50', str(self.fake.paint(TAB)))
+        self.assertFalse(self.jobs)
+
     def test_grid_selects_hour_and_band_without_extra_fetch(self):
         self.rows[5] = sample(5, 31, 10)
         self.show()
         for w, h in [(330, 310), (587, 454), (1000, 650)]:
             ops = self.fake.paint(TAB, width=w, height=h)
-            self.assertIn('MUF 20.0', str(ops))
-            self.assertIn('LUF 5.0', str(ops))
+            self.assertIn('BCR 95.0%', str(ops))
+            self.assertIn('MUF prob. 99.0%', str(ops))
             self.assertFalse(any(op[0] == 'image' for op in ops))
         left, top, step, row = self.tab.forecast_grid
         self.fake.pointer(TAB, 'down', left + 5.5 * step, top + row / 2, button='left')
         self.fake.pump()
         self.assertEqual(self.tab.band, '10m')
-        self.assertIn('MUF 31.0', str(self.fake.paint(TAB)))
+        self.assertIn('BCR 31.0%', str(self.fake.paint(TAB)))
         self.assertEqual(self.jobs, [])
         self.control('forecast-tools', 'windows')
         self.assertIn('Longest', self.fake.asks[-1].text)
@@ -54,15 +80,59 @@ class ForecastTests(unittest.TestCase):
         self.finish()
         self.assertEqual(self.fake.sent, [])
 
-    def test_missing_and_unsorted_samples_do_not_bridge_gaps(self):
-        data = [sample(4), sample(1, luf=None), sample(0), sample(3), sample(26)]
-        hours = parse_prediction(data, self.now).forecast
-        self.assertEqual(len(hours), 4)
-        self.assertEqual(state(hours[1], 14), 'unknown')
-        self.assertEqual(state(hours[0], 19), 'edge')
-        self.assertEqual(state(hours[0], 4), 'outside')
-        self.assertEqual(state(hours[0], 14), 'inside')
-        self.assertEqual(windows(hours, 14), [[110800, 114400], [100000]])
+    def test_weak_forecast_shows_variation_without_qualifying(self):
+        self.rows = [sample(i, bcr) for i, bcr in enumerate((14.8, 0, 29, 49))]
+        self.show()
+        ops = self.fake.paint(TAB, width=984, height=536)
+        left, top, step, row = self.tab.forecast_grid
+        fills, labels = [], []
+        for op in ops:
+            if op[0] == 'brush':
+                fill = op[1]
+            if op[0] == 'rect' and abs(op[2] - (top + 4 * row + 1)) < 0.1:
+                fills.append(fill)
+            if op[0] == 'text' and abs(op[2] - (top + 4.5 * row)) < 0.1 and op[1] > left:
+                labels.append(op[3])
+        self.assertEqual(len(set(fills[:5])), 5)
+        self.assertEqual(labels[:5], ['15%', '0%', '29%', '49%', '·'])
+        self.assertIn('BCR 14.8%', str(ops))
+        self.assertFalse(windows(self.rows, 14.175))
+
+    def test_missing_and_below_threshold_samples_do_not_bridge_gaps(self):
+        hours = [sample(0), Prediction(103600, {}), sample(3), sample(4)]
+        self.assertEqual(state(hours[1], 14.175), 'unknown')
+        self.assertEqual(state(sample(0, 51), 14.175), 'edge')
+        self.assertEqual(state(sample(0, 50), 14.175), 'outside')
+        self.assertEqual(state(hours[0], 14.175), 'inside')
+        self.assertEqual(windows(hours, 14.175), [[110800, 114400], [100000]])
+
+    def test_lowest_qualifying_band_depends_on_selected_threshold(self):
+        self.rows[0] = Prediction(
+            100000, {1.9: Cell(50, 100, -125), 5.33: Cell(65, 80, -120), 14.175: Cell(88, 90, -110)}
+        )
+        self.assertEqual(lowest_band(self.rows[0], 50), '60m')
+        self.assertEqual(lowest_band(self.rows[0], 88), '—')
+        self.show()
+        self.control('forecast-tools', 'threshold')
+        self.fake.answer_ask({'percent': '70'})
+        self.fake.pump()
+        self.assertIn('Lowest qualifying band · 20m (BCR >70%)', str(self.fake.paint(TAB)))
+        self.assertFalse(self.jobs)
+
+    def test_power_change_ignores_pending_old_result(self):
+        self.click()
+        self.control('chart', 'forecast')
+        with patch('ragtime_prop.path_muf.fetch_path') as fetch:
+            fetch.return_value = PathForecast(self.now, (sample(0, 31),))
+            self.control('forecast-tools', 'power')
+            self.fake.answer_ask({'watts': '5'})
+            self.fake.pump()
+            self.finish()
+            self.assertIsNone(self.overlay.result)
+            self.finish()
+            fetch.assert_called_once_with('CN85pm', 'FN31pr', power=5)
+            self.assertIn('BCR 31.0%', str(self.fake.paint(TAB)))
+            self.assertFalse(self.fake.sent)
 
     def test_alert_only_on_transition_and_disarms_on_path_change(self):
         self.rows[0] = sample(0, 12)
