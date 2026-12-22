@@ -1,0 +1,11 @@
+{
+  "id": "ragtime-spots",
+  "name": "Ragtime Spots",
+  "version": "0.1.1",
+  "api": 1,
+  "app": 61699,
+  "run": ["python3", "main.py"],
+  "start": "with_ragtime",
+  "uses": ["tabs", "globus", "menu"],
+  "seals": false
+}

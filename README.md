@@ -3,6 +3,15 @@
 Plugins for [Ragtime](https://github.com/baitisj/ragtime), maintained by
 [pdxlocations](https://github.com/pdxlocations).
 
+## Ragtime Spots
+
+[Ragtime Spots](ragtime-spots/README.md) adds a **Spots** tab for
+worldwide PSK Reporter activity. Filter by time, band, callsign or grid,
+check who heard your station and inspect reported paths on Globus.
+
+Build both installable ZIPs with `cd ragtime-spots && python3 scripts/build.py`.
+The plugin runs independently of Ragtime Prop.
+
 ## Ragtime Prop
 
 [Ragtime Prop](ragtime-prop/README.md) adds a native **Propagation** tab with:
@@ -28,7 +37,7 @@ Selecting or entering a location does not count as hearing that station.
 Charts and predictions require internet access and are estimates of propagation.
 The plugin does not transmit, tune the radio or send charts over the air.
 
-## Install
+## Install Ragtime Prop
 
 Use a ZIP built for your Ragtime launcher's OS and architecture, or prepare a
 source checkout with Python 3.10 or newer:
@@ -45,7 +54,7 @@ installable ZIP. Enable **Ragtime Prop**.
 See the [plugin README](ragtime-prop/README.md) for controls, platform requirements,
 station-location limitations and chart attribution.
 
-## Development
+## Ragtime Prop development
 
 ```sh
 cd ragtime-prop
