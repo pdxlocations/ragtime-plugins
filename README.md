@@ -3,6 +3,12 @@
 Plugins for [Ragtime](https://github.com/baitisj/ragtime), maintained by
 [pdxlocations](https://github.com/pdxlocations).
 
+## Ragtime Lightning
+
+[Ragtime Lightning](ragtime-lightning/README.md) shows NOAA lightning density
+on Globus. Toggle it in **Layers** and hover over a dot for the observation time.
+It opens no tab. Build with `cd ragtime-lightning && python3 scripts/build.py`.
+
 ## Ragtime Spots
 
 [Ragtime Spots](ragtime-spots/README.md) adds a **Spots** tab for
