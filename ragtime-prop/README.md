@@ -70,7 +70,9 @@ including their station readings.
 
 - **Refresh** reloads the selected view. Related layers and hours reuse
   downloaded grids for the same run. Automatic refresh runs every
-  15 minutes while the tab is open and the checkbox is enabled.
+  15 minutes while a map is open and **Auto** is checked. Manual **Refresh**
+  buttons share a five-minute cooldown across views, even after a failed
+  request. Scheduled updates continue independently.
 - The map starts zoomed to fill its canvas, centered on your configured
   station locator, with your callsign marked. Use the **mouse wheel** to zoom
   around the pointer and **drag with the left button** to pan. The map wraps

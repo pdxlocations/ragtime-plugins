@@ -75,6 +75,33 @@ class PluginTests(unittest.TestCase):
         self.assertIn(TAB, self.fake.tabs)
         self.assertTrue(any(op[0] == 'image' for op in self.fake.paint(TAB)))
 
+    def test_manual_refresh_cooldown(self):
+        self.finish()
+        tab = self.plugin.propagation
+        def refresh_enabled():
+            controls = tab.toolbar()
+            index = next(i for i, c in enumerate(controls) if c.get('id') == 'refresh')
+            self.assertEqual(controls[index+1]['label'], 'Auto')
+            return controls[index].get('enabled', True)
+
+        self.assertTrue(refresh_enabled())
+        self.fake.advance(INTERVAL - 60)
+        self.fake.control(TAB, 'refresh')
+        self.fake.pump()
+        self.finish()
+        self.assertFalse(refresh_enabled())
+        self.fake.advance(60)
+        self.finish()  # Scheduled refresh still runs.
+        self.fake.advance(239)
+        tab.control(TAB, 'refresh', None, '')
+        self.assertFalse(self.jobs)
+        self.assertFalse(refresh_enabled())
+        self.fake.advance(1)
+        self.assertTrue(refresh_enabled())
+        self.fake.control(TAB, 'refresh')
+        self.fake.pump()
+        self.assertEqual(len(self.jobs), 1)
+
     def test_duplicate_refresh_is_coalesced(self):
         self.plugin.propagation.refresh()
         self.assertEqual(len(self.jobs), 1)

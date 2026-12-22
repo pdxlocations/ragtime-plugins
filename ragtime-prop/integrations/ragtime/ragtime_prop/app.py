@@ -20,6 +20,7 @@ CHARTS = {**next_maps.TITLES, 'classic-muf':'Classic MUF', 'classic-fof2':'Class
 TAB = 'propagation'
 APP = 0xF102  # Experimental/local app ID; no over-the-air protocol.
 INTERVAL = 900
+MANUAL_COOLDOWN = 300
 
 
 class PropagationTab:
@@ -43,6 +44,7 @@ class PropagationTab:
         self.errors = {}
         self.opened = False
         self.auto = True
+        self.manual_cooldown = False
         self.path_lines = ['Enter a grid or select a point on the map or Globus.']
         self.banner_metrics = {}
         self.map_view = MapView()
@@ -88,7 +90,16 @@ class PropagationTab:
                 ui.item(k, label, checked=self.kind==k) for k,label in CHARTS.items()]))
             if self.kind in ('pr','bcr'):
                 controls.insert(3,self.planner.band_menu())
+        for item in controls:
+            if item.get('id') in ('refresh', 'reload'):
+                item['tip'] = 'Manual refresh is available once every 5 minutes'
+                if self.manual_cooldown:
+                    item['enabled'] = False
         return controls
+
+    def allow_manual_refresh(self):
+        self.manual_cooldown = False
+        self.update()
 
     def view_controls(self):
         views = ui.choice('chart', [ui.option('muf', 'MUF'), ui.option('fof2', 'foF2'),
@@ -108,7 +119,6 @@ class PropagationTab:
                         ui.item('outlook', 'NOAA three-day outlook', enabled=not self.outlook_pending),
                         ui.separator(), ui.item('clear-path', 'Clear path')])]
         return [views, ui.menu('tools', 'Plan', self.planner.menu()),
-                ui.button('refresh', 'Refresh', enabled=self.kind not in self.busy),
                 ui.menu('layers', 'Layers', [
                     ui.item('aurora','NOAA aurora',checked=self.planner.layer=='aurora'),
                     ui.item('drap','NOAA D-layer absorption',checked=self.planner.layer=='drap'),
@@ -117,7 +127,8 @@ class PropagationTab:
                     ui.item('labels', 'Station labels', checked=self.show_labels),
                     ui.item('path', 'Selected path', checked=self.show_path),
                     ui.separator(), ui.item('clear-path', 'Clear path')]),
-                ui.check('auto', '15 min', self.auto, tip='Auto refresh maps'),
+                ui.button('refresh', 'Refresh', enabled=self.kind not in self.busy),
+                ui.check('auto', 'Auto', self.auto, tip='Refresh maps every 15 minutes'),
                 ui.button('zoom-in', '+'), ui.button('zoom-out', '−'),
                 ui.button('home', 'Home'), ui.button('full-map', 'Full map'),
                 ui.menu('age', {'900': '15 min', '3600': '1 hour', '86400': '24 hours'}[self.age],
@@ -537,6 +548,12 @@ class PropagationTab:
         if control == 'grid':
             self.enter_grid()
             return
+        if control in ('refresh', 'reload'):
+            if self.manual_cooldown or self.kind in self.busy:
+                return
+            self.manual_cooldown = True
+            self.plugin.after(MANUAL_COOLDOWN, self.allow_manual_refresh)
+            self.update()
         if self.planner.control(control, value):
             return
         if control == 'forecast-tools' and value == 'muf-graph':
