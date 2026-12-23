@@ -30,10 +30,11 @@ app number before publishing. It works independently of Ragtime Prop.
   radio decodes alone do not qualify. Uncheck the box for feed-only results.
 - Search callsign or Maidenhead grid fragments, or use **Show DATA2G spots**
   on a station menu to search the past day. **Reset** restores the defaults.
-- Scroll or page through the newest reports. The frequency is the reported
-  signal frequency, which may differ from your dial. SNR is in dB. Distance
+- Scroll or page through the newest reports. **Dial MHz** shows the USB dial
+  frequency calculated by subtracting the 1,500 Hz DATA2G audio offset
+  from the reported signal frequency. SNR is in dB. Distance
   is approximate, between grid centers. A dash means data was unavailable.
-- Select a row for exact frequency and UTC time. Globus highlights the
+- Select a row for exact signal frequency and UTC time. Globus highlights the
   reported locations, cyan for TX and amber for RX. Only reports with both
   grids can draw a path. Select again to clear. Check **Globus** for an
   overview of up to 20 recent distinct paths and 40 locations. Hover for

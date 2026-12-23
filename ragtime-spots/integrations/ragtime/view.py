@@ -7,6 +7,14 @@ def utc(ts):
     return time.strftime('%H:%M:%S', time.gmtime(ts))
 
 
+def dial_mhz(signal_hz):
+    # Public and log-derived spots both store DATA2G signal frequency.
+    dial = signal_hz - 1500
+    if dial <= 0:
+        return '—'
+    return f'{dial / 1e6:.6f}' if dial % 10 else f'{dial / 1e6:.5f}'
+
+
 def age(seconds):
     minutes = max(0, int(seconds // 60))
     return f'{minutes}m' if minutes < 60 else f'{minutes // 60}h {minutes % 60:02}m'
@@ -77,7 +85,7 @@ def paint(browser, c):
         fields.append(('UTC', 76))
     fields += [('TX', 0), ('RX', 0)]
     if w >= 420:
-        fields.append(('MHz', 90))
+        fields.append(('Dial MHz', 90))
     else:
         fields.append(('Band', 48))
     if w >= 520:
@@ -87,7 +95,7 @@ def paint(browser, c):
         fields.append(('km', 64))
     if w >= 920:
         fields.insert(fields.index(('RX', 0)), ('TX grid', 74))
-        fields.insert(fields.index(('MHz', 90)), ('RX grid', 74))
+        fields.insert(fields.index(('Dial MHz', 90)), ('RX grid', 74))
     call_width = (w - 24 - sum(width for _, width in fields)) / 2
     cols = []
     left = 12
@@ -117,7 +125,7 @@ def paint(browser, c):
             'RX': s.rx,
             'TX grid': s.tx_grid or '—',
             'RX grid': s.rx_grid or '—',
-            'MHz': f'{s.hz / 1e6:.6f}'.rstrip('0').rstrip('.'),
+            'Dial MHz': dial_mhz(s.hz),
             'Band': s.band,
             'dB': s.snr,
             'km': s.distance if s.distance is not None else '—',
@@ -135,7 +143,9 @@ def paint(browser, c):
     s = browser.selected
     if s:
         text(12, h - 46, f'{s.tx}  {s.tx_grid or "—"}   →   {s.rx}  {s.rx_grid or "—"}', INK, 12, True)
-        detail = f'{utc(s.time)} UTC   ·   {s.hz:,} Hz   ·   {s.snr} dB'
+        detail = f'{utc(s.time)} UTC · Signal {s.hz:,} Hz · {s.snr} dB'
+        if w < 420:
+            detail = f'Dial {dial_mhz(s.hz)} MHz · Signal {s.hz:,} Hz'
         if s.tx == 'LOCAL' and w >= 430:
             detail += '   ·   Ragtime log'
         elif w >= 430:

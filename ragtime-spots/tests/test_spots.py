@@ -168,6 +168,7 @@ class BrowserTests(unittest.TestCase):
             )
             self.assertFalse(self.tab.cache.exists())
             self.assertIn('LOCAL', self.paint())
+            self.assertIn('7.06600', self.paint())
             self.control('log', False)
             self.assertFalse(self.tab.visible)
             self.control('log', True)
@@ -223,6 +224,17 @@ class BrowserTests(unittest.TestCase):
         self.deliver('Live', spot)
         self.host.pump()
         self.assertEqual(self.tab.live_status, 'Paused')
+
+    def test_usb_dial_table_preserves_signal(self):
+        self.answer = [Spot(105000, 'N4EAC', 'AE5JE', 7111500, 'FM18', 'EM21', '-11')]
+        self.finish()
+        for width in (420, 900, 1200):
+            table = self.paint(width)
+            self.assertIn('Dial MHz', table)
+            self.assertIn('7.11000', table)
+        self.host.pointer(TAB, 'down', 56, 86)
+        self.host.pump()
+        self.assertIn('Signal 7,111,500 Hz', self.paint())
 
     def test_filters_and_station_menu(self):
         self.assertIn('Checking PSK Reporter', self.paint())
