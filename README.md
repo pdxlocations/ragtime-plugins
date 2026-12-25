@@ -36,9 +36,9 @@ The plugin runs independently of Ragtime Prop.
 - **Ragtime Prop → Show path forecast** in station and Recent work right-click menus.
 
 The plugin uses Ragtime's existing plugin API; it requires no host changes.
-The API does not expose the full heard list. Station locations come from globe
-selections, manually entered grids or located messages received by this plugin.
-Selecting or entering a location does not count as hearing that station.
+Prop reads the local Ragtime path log to populate station markers and
+resolve callsigns from Recent Work. It also accepts manual grids and
+Globus selections.
 
 Charts and predictions require internet access and are estimates of propagation.
 The plugin does not transmit, tune the radio or send charts over the air.

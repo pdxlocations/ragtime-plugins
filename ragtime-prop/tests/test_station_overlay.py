@@ -1,5 +1,7 @@
 """Exercise station provenance and map selection through the existing API."""
 import math
+from pathlib import Path
+import tempfile
 import time
 import unittest
 from types import SimpleNamespace
@@ -183,6 +185,48 @@ class StationOverlayTests(unittest.TestCase):
         ops = self.paint()
         self.assertFalse(any(op[0] == 'lines' for op in ops))
         self.assertFalse(any(op[0] == 'text' and 'S1 18.4% LOW' in op[3] for op in ops))
+
+    def test_recent_work_markers_and_lookup(self):
+        from datetime import datetime, timezone
+        def row(call, kind, grid, age):
+            stamp = datetime.fromtimestamp(time.time()-age, timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
+            return f'{stamp}\t{call}\t\t\t\t\t\t{kind}\t{grid}\n'
+
+        with tempfile.TemporaryDirectory() as folder:
+            log = Path(folder) / 'paths.log'
+            self.tab.log_path = log
+            log.write_text(row('K1PDX','D2G','CN85',10) +
+                           row('OLD','session','CN87',15*86400) +
+                           row('K7TEST','locator','CN86ab',30) +
+                           row('K7TEST','D2G','CN85',90000) +
+                           row('K7TEST','work','BAD',10) +
+                           row('W1NEW','heardby','FN42',300) +
+                           row('BAD','D2G','',5))
+            self.tab.station_tick()
+            stations = {s['call']: s for s in self.tab.visible_stations()}
+            self.assertEqual(set(stations), {'K7TEST','W1NEW'})
+            self.assertIsNone(stations['W1NEW']['heard'])
+            self.assertEqual(stations['K7TEST']['colour'], '#ffd166')
+            self.assertEqual(stations['K7TEST']['locator'], 'CN86ab')
+            self.paint()
+            self.assertIn('K7TEST', [s['call'] for _, _, s in self.view.hits])
+            self.fake.control(TAB, 'age', '900')
+            self.fake.pump()
+            self.assertNotIn('K7TEST', [s['call'] for s in self.tab.visible_stations()])
+            self.fake.invoke_menu('prop-station-path', 'K7TEST', source='recent')
+            self.fake.pump()
+            self.assertEqual(self.overlay.remote, 'CN86ab')
+            self.assertFalse(self.tab.pending_call)
+            self.finish()
+            with log.open('a') as stream:
+                stream.write(row('K7TEST','locator','CN87aa',1))
+            self.fake.globus_click(45.5, -123, station='K7TEST')
+            self.fake.pump()
+            self.assertEqual(self.overlay.remote, 'CN87aa')
+            self.tab.remember('K7TEST','CN85bb',source='manual')
+            self.assertEqual(self.tab.lookup('K7TEST')['locator'], 'CN85bb')
+            log.unlink()
+            self.assertIsNone(self.tab.lookup('W1NEW'))
 
     def test_station_menus_select_known_grid_from_both_lists(self):
         self.tab.remember('K7TEST', 'CN85aa')

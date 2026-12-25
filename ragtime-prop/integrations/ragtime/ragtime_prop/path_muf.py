@@ -77,6 +77,10 @@ class PathOverlay:
 
     def select_point(self, click):
         locator = globus.tidy_locator(click.locator)
+        if click.station:
+            station = self.plugin.propagation.lookup(click.station)
+            if station:
+                locator = station['locator']
         if locator or click.station:
             self.selected(click.station or locator, locator)
 
@@ -97,6 +101,10 @@ class PathOverlay:
             self.refresh(force=True)
 
     def selected(self, call, locator):
+        if call and not globus.tidy_locator(locator):
+            station = self.plugin.propagation.lookup(call)
+            if station:
+                locator = station['locator']
         self.call, self.remote = call, globus.tidy_locator(locator)
         self.refresh(force=True)
 

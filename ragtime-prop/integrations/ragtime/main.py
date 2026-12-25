@@ -45,4 +45,5 @@ def ensure_renderer_runtime():
 if __name__ == '__main__':
     ensure_renderer_runtime()
     from ragtime_prop.app import make_plugin
-    raise SystemExit(make_plugin().run())
+    from ragtime_prop.recent import log_path
+    raise SystemExit(make_plugin(log_path=log_path(os.environ.get('RAGTIME_DATA_DIR'))).run())

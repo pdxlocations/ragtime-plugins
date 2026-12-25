@@ -7,7 +7,7 @@ import math
 from ragtime_plugin import globus
 import webbrowser
 from ragtime_plugin import Plugin, ui, menu_item
-from . import VERSION
+from . import VERSION, recent
 from .charts import BASE, fetch_chart
 from . import next_maps
 from .map_view import MapView
@@ -21,10 +21,11 @@ TAB = 'propagation'
 APP = 0xF102  # Experimental/local app ID; no over-the-air protocol.
 INTERVAL = 900
 MANUAL_COOLDOWN = 300
+AGES = {'900': '15 min', '3600': '1 hour', '86400': '24 hours', str(recent.SPAN): '14 days'}
 
 
 class PropagationTab:
-    def __init__(self, plugin, fetch=None, launch=None):
+    def __init__(self, plugin, fetch=None, launch=None, log_path=None):
         self.plugin, self.fetch = plugin, fetch
         self.launch = launch or self._thread
         self.planner = Planner(self)
@@ -48,10 +49,13 @@ class PropagationTab:
         self.path_lines = ['Enter a grid or select a point on the map or Globus.']
         self.banner_metrics = {}
         self.map_view = MapView()
+        self.log_path = log_path
+        self.log_stamp = None
+        self.recent = {}
         self.stations = {}
         self.show_stations = self.show_labels = self.show_path = True
         self.show_mhz = True
-        self.age = '3600'
+        self.age = str(recent.SPAN)
         self.press = None
         self.pending_call = ''
         self.pending_grid = ''
@@ -131,9 +135,8 @@ class PropagationTab:
                 ui.check('auto', 'Auto', self.auto, tip='Refresh maps every 15 minutes'),
                 ui.button('zoom-in', '+'), ui.button('zoom-out', '−'),
                 ui.button('home', 'Home'), ui.button('full-map', 'Full map'),
-                ui.menu('age', {'900': '15 min', '3600': '1 hour', '86400': '24 hours'}[self.age],
-                        [ui.item(age, label, checked=self.age == age) for age, label in
-                         [('900', '15 minutes'), ('3600', '1 hour'), ('86400', '24 hours')]]),
+                ui.menu('age', AGES[self.age], [ui.item(age, label, checked=self.age == age)
+                                               for age, label in AGES.items()]),
                 ui.stretch(), ui.button('source', 'Open KC2G')]
 
     def bottom(self):
@@ -166,8 +169,7 @@ class PropagationTab:
     def station_menu(self, item, call, source):
         if item != 'prop-station-path' or not call:
             return
-        self.visible_stations()
-        station = self.stations.get(call)
+        station = self.lookup(call)
         self.pending_call = '' if station else call
         self.pending_grid = self.grid_error = ''
         self.plugin.path_overlay.selected(call, station['locator'] if station else '')
@@ -187,6 +189,7 @@ class PropagationTab:
         self.update()
 
     def station_tick(self):
+        self.load_recent()
         self.visible_stations()
         if self.opened:
             if self.planner.layer and self.kind in CHARTS:
@@ -201,18 +204,49 @@ class PropagationTab:
         self.remember(message.sender, message.locator, min(stamp, time.time()), source='message')
 
     def observe_click(self, click):
-        if click.station and not click.shift:
+        if click.station and not click.shift and not self.lookup(click.station):
             self.remember(click.station, click.locator)
 
-    def visible_stations(self):
+    def load_recent(self):
+        if not self.log_path:
+            return
+        try:
+            stamp = self.log_path.stat().st_mtime_ns
+            if stamp != self.log_stamp:
+                self.recent = recent.read(self.log_path, time.time())
+                self.log_stamp = stamp
+        except OSError:
+            self.recent = {}
+            self.log_stamp = None
+
+    def lookup(self, call):
+        self.load_recent()
+        return self.known_stations().get(call.upper())
+
+    def known_stations(self):
         now = time.time()
+        known = {call: s for call, s in self.recent.items()
+                 if now - min(s['seen'], s['located']) <= recent.SPAN}
         for call, station in list(self.stations.items()):
             if now - max(station['seen'], station['heard'] or 0) > 86400:
                 del self.stations[call]
+                continue
+            previous = known.get(call)
+            if not previous:
+                known[call] = station
+                continue
+            newer = previous['located'] > station['seen'] and station['source'] != 'manual'
+            known[call] = dict(previous if newer else station,
+                               heard=max(previous['heard'] or 0, station['heard'] or 0) or None)
+        known.pop(self.plugin.call.upper(), None)
+        return known
+
+    def visible_stations(self):
+        now = time.time()
+        rows = sorted(self.known_stations().values(), key=lambda s: s['heard'] or s['seen'], reverse=True)
         return [dict(s, colour=('#48df91' if now-s['heard'] < 900 else '#ffd166')
                      if s['heard'] is not None else '#c2a5ff')
-                for s in self.stations.values()
-                if now-(s['heard'] if s['heard'] is not None else s['seen']) <= int(self.age)]
+                for s in rows[:500] if now-(s['heard'] or s['seen']) <= int(self.age)]
 
     def select_map(self, x, y):
         location = self.map_view.location(x, y)
@@ -297,6 +331,7 @@ class PropagationTab:
     def show(self):
         if not self.plugin.has_tabs:
             return
+        self.load_recent()
         reopening = not self.opened
         if self.opened:
             self.plugin.update_tab(TAB, focus=True)
@@ -333,12 +368,12 @@ class PropagationTab:
         if overlay.remote and globus.tidy_locator(self.plugin.locator):
             from .profile import route_geometry
             geometry = route_geometry(self.plugin.locator, overlay.remote)
-            station = self.stations.get(overlay.call)
+            station = self.known_stations().get(overlay.call)
             detail = ''
             if station:
                 detail = ('Last heard %d min ago' % max(0, (time.time()-station['heard'])/60)
                           if station['heard'] is not None else
-                          ('Entered grid' if station.get('source') == 'manual' else 'Globus selection') +
+                          {'manual': 'Entered grid', 'recent': 'Recent Work'}.get(station.get('source'), 'Globus selection') +
                           ' · reception time unavailable')
             self.path_lines.append('%.0f km · initial bearing %.0f°%s' %
                                    (geometry[3], math.degrees(geometry[2]) % 360,
@@ -422,6 +457,8 @@ class PropagationTab:
 
     def refresh(self, *, refresh_path=False):
         kind = self.kind
+        if refresh_path:
+            self.load_recent()
         if refresh_path and kind in CHARTS and self.plugin.path_overlay.remote:
             self.plugin.path_overlay.refresh(force=True, bypass_cache=True)
         if kind == 'forecast':
@@ -589,7 +626,7 @@ class PropagationTab:
             if attr:
                 setattr(self, attr, not getattr(self, attr))
             self.update()
-        elif control == 'age' and value in ('900', '3600', '86400'):
+        elif control == 'age' and value in AGES:
             self.age = value
             self.update()
         elif control == 'clear-path':
@@ -683,7 +720,7 @@ class PropagationTab:
         if self.kind in PAGES:
             self.planner.paint(canvas)
             return
-        station_note = 'Stations: %d · green <15 min · gold older · purple = selected/entered location (not a reception)' % len(self.visible_stations())
+        station_note = 'Stations: %d · green <15 min · gold older · purple = no local reception time' % len(self.visible_stations())
         texts = self.path_lines + [station_note]
         lines = [(line, True) for line in self.banner_rows(texts[:1], True, canvas)]
         lines.extend((line, False) for line in self.banner_rows(texts[1:], False, canvas))

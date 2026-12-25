@@ -206,27 +206,22 @@ or reference-segment values on longer paths. The summary shows the path BCR,
 prediction time, approximate distance and initial bearing. Shift-click the
 map or choose **Layers → Clear path** to clear it. Dragging still pans.
 
-**Layers** toggles station dots, station labels and the selected path. The
-adjacent age menu filters stations to **15 minutes**, **1 hour**, or **24 hours**.
-Green dots are receptions less than 15 minutes old; gold dots are older.
-Purple dots are stations selected on Globus or entered manually, with no known reception time.
-Selecting a globe dot does not mark it as recently heard. Selecting a station
-on this map also shows its known last-heard age in the summary.
+**Layers** toggles station dots, station labels and the selected path.
+Prop reads the last 14 days of Recent Work from the local Ragtime `paths.log`
+on standard installations. It checks for changes every minute, on map
+refresh and when looking up a callsign. The log is read-only. Prop uses up to
+the last 8 MiB and displays up to 500 located stations. The age menu defaults
+to **14 days** and also offers **15 minutes**, **1 hour** and **24 hours**.
 
-This uses only Ragtime's existing plugin API. It cannot read Ragtime's full
-heard list, ordinary chat traffic, or historical station positions. It learns
-locations from station dots clicked on Globus (including the path BCR context
-menu) and from located messages delivered to this plugin's own application ID.
-Because this plugin does not transmit, those messages will normally be absent;
-globe selections are the primary way to populate the map. Globe locations are
-the clicked grid square, not a precise station position. All locations are
-shown at grid-square centres. The list is held in memory for this plugin run,
-limited to 500 stations and 24 hours; no callsign locations are guessed.
-Age filters refresh once per minute while the plugin runs.
+Green dots indicate local receptions under 15 minutes old and gold dots
+indicate older receptions. Purple means no local reception time is known.
+A grid update, contact or report of another station hearing you does not
+count as a local reception. Locations are shown at grid centres. Loading
+markers does not request forecasts for the list.
 
 In **Recent work** or **Heard stations**, right-click a callsign and choose
 **Ragtime Prop → Show path forecast**. This opens the Propagation tab using the
-station's location already known to the plugin. If no location is known, a
+latest known grid even if the marker is filtered out. If no location is known, a
 side panel lets you enter its 4- or 6-character grid; alternatively, select
 the station's dot on Globus. Entered grids are kept for this plugin run and
 do not count as receptions. Cancel clears the unresolved selection.
@@ -254,8 +249,8 @@ The plugin reads KC2G’s `/api/latest_run.json` and queries
 modeled station settings. The planner table and its parallel `muf` array use UTC hour indices 0–23
 and a separate slot 24 for the last sample. The first sample uses the
 run target time. The original MUF(3000 km) and foF2 map images are separate.
-The destination is the centre of the six-character grid square at the clicked
-point. When selecting a station, click near its dot's centre, especially when
+Globus station selections use a known grid when available. Otherwise the
+destination is the centre of the grid square at the clicked point. When selecting a station, click near its dot's centre, especially when
 the globe is zoomed out. Your station needs a valid configured grid locator.
 No callsign location is guessed.
 
