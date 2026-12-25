@@ -126,7 +126,7 @@ class PathOverlay:
         cached = None if bypass_cache else self.cache.get((home, self.remote))
         if not (cached and self.clock() - cached[0] < INTERVAL and abs(cached[1].timestamp - self.clock()) <= 3600):
             cached = None
-        profile_cached = self.profile_cache.get((home, self.remote))
+        profile_cached = None if bypass_cache else self.profile_cache.get((home, self.remote))
         if (profile_cached and self.clock() - profile_cached[0] < INTERVAL and
                 all(s.timestamp is not None and abs(s.timestamp - self.clock()) <= 3600
                     for s in profile_cached[1].segments)):

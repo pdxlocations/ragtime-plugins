@@ -140,6 +140,37 @@ class StationOverlayTests(unittest.TestCase):
                 for left, top, right, bottom in self.view.occupied:
                     self.assertFalse(left-18 <= x <= right+18 and top-9 <= y <= bottom+9)
 
+    def test_fof2_refresh_updates_cached_segment_and_whole_path(self):
+        ts = int(time.time())
+        def prediction(*_):
+            data = result(18.4, ts)
+            data.forecast[0].muf['opmuf'] = self.mhz
+            return data
+        self.mhz = 24.1
+        self.overlay.fetch = prediction
+        self.overlay.profile_fetch = lambda *_: Profile((
+            Segment((45, -120), 'CN85aa', 'FN31pr', 1500, ts, forecast=prediction().forecast),))
+        self.tab.switch('fof2')
+        self.finish()
+        self.overlay.selected('REMOTE', 'FN31pr')
+        self.finish()
+        self.assertIn('S1 OP 24.1 MHz', str(self.paint()))
+        for manual, value in [(True, 19.2), (False, 21.7)]:
+            self.mhz = value
+            if manual:
+                self.fake.control(TAB, 'refresh')
+                self.fake.pump()
+            else:
+                self.tab.tick()
+            self.finish()
+            self.finish()
+            self.assertIn(f'S1 OP {value} MHz', str(self.paint()))
+            self.assertEqual(self.overlay.result.forecast[0].mhz(), str(value))
+            self.assertFalse(self.jobs)
+        self.overlay.profile = Profile(())
+        self.assertIn('OPMUF 21.7 MHz', str(self.paint()))
+        self.assertNotIn('20m BCR 18.4%', [op[3] for op in self.paint() if op[0] == 'text'])
+
     def test_segment_values_and_layer_toggle(self):
         self.overlay.selected('REMOTE', 'FN31pr')
         self.overlay.profile = Profile((Segment((45, -120), 'CN85aa', 'FN31pr', 1500, 100000, forecast=result(18.4,100000).forecast),))

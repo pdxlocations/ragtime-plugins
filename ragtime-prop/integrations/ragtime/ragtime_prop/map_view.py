@@ -36,7 +36,8 @@ class MapView:
         self.viewport = viewport
         self.occupied = []
         self.sample = chart.mhz_at if show_mhz else None
-        self.muf_map = image in ('prop-muf', 'prop-opmuf')
+        self.fof2_map = image in ('prop-fof2', 'prop-classic-fof2')
+        self.muf_map = self.fof2_map or image in ('prop-muf', 'prop-opmuf')
         x, y, width, height = viewport
         if chart.map_bounds is None:
             # A valid chart must remain visible even if its producer changes
@@ -190,7 +191,11 @@ class MapView:
                         self.occupied.append((min(x1,x2), min(ay,by), max(x1,x2), max(ay,by)))
             values, low = overlay.segment_values()
             if not values:
-                label = overlay.path_label()
+                if self.fof2_map:
+                    sample = overlay.result.forecast[0] if overlay.result else None
+                    label = f'OPMUF {sample.mhz()} MHz' if sample and 'opmuf' in sample.muf else 'OPMUF —'
+                else:
+                    label = overlay.path_label()
                 for px, py in self.positions(*along_route(geometry, geometry[3]/2)):
                     self.marker(canvas, px, py, label, '#5bc9ff')
             for i, segment in enumerate(overlay.profile.segments if overlay.profile else (), 1):
@@ -201,6 +206,8 @@ class MapView:
                         sample = next((s for s in segment.forecast if s.timestamp == ts), None)
                         if sample and 'opmuf' in sample.muf:
                             label = f'S{i} OP {sample.mhz()} MHz'
+                        elif self.fof2_map:
+                            label = f'S{i} OP —'
                     self.marker(canvas, px, py, label, '#ffb347' if i-1 == low else '#5bc9ff')
             for px, py in self.positions(*centre(overlay.remote)):
                 self.marker(canvas, px, py, overlay.call, '#5bc9ff')

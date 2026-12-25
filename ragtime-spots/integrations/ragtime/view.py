@@ -67,7 +67,7 @@ def paint(browser, c):
         elif browser.updated is None:
             title, tip = 'Checking PSK Reporter…', 'Looking for DATA2G activity worldwide'
         elif browser.rows or browser.logged:
-            title, tip = 'No matching spots', 'Try 24h, All bands or Reset.'
+            title, tip = 'No matching spots', 'Try 48h, All bands or Reset.'
         else:
             title, tip = (
                 'No spots returned yet',

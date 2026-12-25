@@ -420,8 +420,10 @@ class PropagationTab:
             self.plugin.call_soon(done, text)
         self.launch(work)
 
-    def refresh(self):
+    def refresh(self, *, refresh_path=False):
         kind = self.kind
+        if refresh_path and kind in CHARTS and self.plugin.path_overlay.remote:
+            self.plugin.path_overlay.refresh(force=True, bypass_cache=True)
         if kind == 'forecast':
             self.plugin.path_overlay.refresh(force=True, bypass_cache=True)
             return
@@ -503,7 +505,7 @@ class PropagationTab:
         if self.opened and self.kind in ('planner','solar'):
             self.planner.load()
         if self.auto and self.opened and self.kind in CHARTS:
-            self.refresh()
+            self.refresh(refresh_path=True)
         self.plugin.after(INTERVAL, self.tick)
 
     def switch(self, value):
@@ -606,7 +608,7 @@ class PropagationTab:
         elif control == 'chart' and (value in CHARTS or value == 'forecast'):
             self.switch(value)
         elif control == 'refresh':
-            self.refresh()
+            self.refresh(refresh_path=True)
         elif control == 'auto':
             self.auto = bool(value)
             self.update()

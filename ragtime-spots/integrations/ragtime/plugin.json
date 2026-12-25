@@ -1,7 +1,7 @@
 {
   "id": "ragtime-spots",
   "name": "Ragtime Spots",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "api": 1,
   "app": 61699,
   "run": ["python3", "main.py"],

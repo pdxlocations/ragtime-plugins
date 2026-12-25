@@ -9,12 +9,12 @@ import time
 
 from ragtime_plugin import Plugin, globus, menu_item, ui
 from view import paint, utc
-from spots import BANDS, DAY, LIMIT, fetch, merge, read_cache, write_cache, heard_by
+from spots import BANDS, DAY, RETENTION, LIMIT, fetch, merge, read_cache, write_cache, heard_by
 import live
 
 META = json.loads(Path(__file__).with_name('plugin.json').read_text(encoding='utf-8'))
 TAB = 'data2g-spots'
-WINDOWS = {'15m': 900, '1h': 3600, '2h': 7200, '6h': 21600, '12h': 43200, '24h': DAY}
+WINDOWS = {'15m': 900, '1h': 3600, '2h': 7200, '6h': 21600, '12h': 43200, '24h': DAY, '48h': RETENTION}
 SCOPES = ('All spots', 'Heard me', 'I heard')
 INTERVAL = 300
 AUTO_INTERVAL = 900
@@ -118,13 +118,13 @@ class Browser:
         if generation != self.generation:
             return
         self.live_status = status
-        if spot and -60 <= self.clock() - spot.time <= DAY:
+        if spot and -60 <= self.clock() - spot.time <= RETENTION:
             self.ingest([spot])
         self.update()
 
     def ingest(self, reports):
         now = self.clock()
-        fresh = merge(s for s in (*self.rows, *reports) if -60 <= now - s.time <= DAY)
+        fresh = merge(s for s in (*self.rows, *reports) if -60 <= now - s.time <= RETENTION)
         if fresh != self.rows:
             self.rows = fresh
             if self.cache:
@@ -306,7 +306,7 @@ class Browser:
         if not self.opened:
             return
         now = self.clock()
-        if self.rows and now - self.rows[-1].time > DAY:
+        if self.rows and now - self.rows[-1].time > RETENTION:
             self.ingest([])
         self.visible = [s for s in self.sources(now) if self.matches(s, now)]
         self.hits = []

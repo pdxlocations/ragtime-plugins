@@ -61,7 +61,7 @@ may also indicate missing data. The maps use Next’s discrete color scales,
 Natural Earth geography, UTC night shading and a white day/night boundary.
 
 MUF, OPMUF and foF2 show numeric MHz readings for the selected map hour.
-**Layers → MHz labels** toggles these readings. On MUF and OPMUF maps,
+**Layers → MHz labels** toggles these readings. On MUF, foF2 and OPMUF maps,
 path markers marked **OP** show current segment OPMUF when available.
 Orange still identifies the segment with the lowest current reliability.
 

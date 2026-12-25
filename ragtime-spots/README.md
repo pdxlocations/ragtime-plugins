@@ -19,12 +19,12 @@ app number before publishing. It works independently of Ragtime Prop.
 
 ## Explore spots
 
-- Start with the past **12h**. Select 15m, 1h, 2h, 6h, 12h or 24h. All times are UTC.
+- Start with the past **12h**. Select 15m, 1h, 2h, 6h, 12h, 24h or 48h. All times are UTC.
 - **Heard me** matches your Ragtime callsign as sender. **I heard** matches
   it as receiver. Use **All spots** to return to worldwide reports.
 - **Ragtime log** adds PSK Reporter receptions already logged by Ragtime
   on a standard installation. It reads only DATA2G `heardby` entries from
-  the last day of `paths.log`, without modifying it. **LOCAL** in TX means
+  the last 48 hours of `paths.log`, without modifying it. **LOCAL** in TX means
   your station. The log omits your historical call and grid, so only the
   receiver is mapped. These rows stay out of the public spot cache. Local
   radio decodes alone do not qualify. Uncheck the box for feed-only results.
@@ -57,7 +57,8 @@ service and never transmits or controls the radio.
 
 History can be incomplete. An empty query does not erase live reports.
 The tab caches up to 2,000 public reports in `recent-spots.json` in its
-plugin data directory. Only reports from the last day are displayed.
+plugin data directory. The **48h** option uses cached spots and any enabled
+Ragtime log entries for the older day. PSK Reporter queries cover up to 24 hours.
 An active monitor count on the PSK Reporter site is independent of the
 historical reports for the selected time range.
 Uncheck **Auto** or close the tab to stop live updates and periodic queries.

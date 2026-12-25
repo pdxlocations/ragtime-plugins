@@ -15,6 +15,7 @@ HOST = 'retrieve.pskreporter.info'
 LIMIT = 2000
 MAX_BYTES = 4 * 1024 * 1024
 DAY = 86400
+RETENTION = 2 * DAY
 BANDS = {
     '160m': (1.8, 2),
     '80m': (3.5, 4),
@@ -123,7 +124,7 @@ def read_cache(path, now):
             for item in entries[:LIMIT]
             if isinstance(item, dict) and all(isinstance(v, str) for v in item.values())
         )
-        return merge(s for s in rows if s and -60 <= now - s.time <= DAY)
+        return merge(s for s in rows if s and -60 <= now - s.time <= RETENTION)
     except (OSError, ValueError, RecursionError):
         return []
 
@@ -207,7 +208,7 @@ def heard_by(path, now):
                 .replace(tzinfo=timezone.utc)
                 .timestamp()
             )
-            if not -60 <= now - ts <= DAY:
+            if not -60 <= now - ts <= RETENTION:
                 continue
             hz = int(fields[5]) + 1500
             snr = str(round(float(fields[2]))) if fields[2] else ''

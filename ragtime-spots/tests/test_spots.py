@@ -84,7 +84,8 @@ class Reports(unittest.TestCase):
             self.assertFalse(read_cache(path, 100000))
             write_cache(path, [SPOT])
             self.assertEqual(read_cache(path, 100001), [SPOT])
-            self.assertFalse(read_cache(path, 186401))
+            self.assertEqual(read_cache(path, 272800), [SPOT])
+            self.assertFalse(read_cache(path, 272801))
             path.write_text('bad data')
             self.assertFalse(read_cache(path, 100000))
 
@@ -96,6 +97,7 @@ class Reports(unittest.TestCase):
             self.assertEqual(fetch('test')[0], [SPOT])
         url = get.call_args.args[0].full_url
         self.assertIn('mode=DATA2G', url)
+        self.assertIn('flowStartSeconds=-86400', url)
         self.assertIn('nolocator=1', url)
         self.assertIn('modify=all', url)
         self.assertIn('callsign=ZZZZZ', url)
@@ -201,6 +203,14 @@ class BrowserTests(unittest.TestCase):
             self.finish()
             self.assertEqual(self.tab.visible, [SPOT])
             self.now += 86400
+            self.tab.tick()
+            self.assertFalse(self.tab.visible)
+            self.control('window', '24h')
+            self.assertFalse(self.tab.visible)
+            self.control('window', '48h')
+            self.assertEqual(self.tab.visible, [SPOT])
+            self.assertEqual(read_cache(path, self.now), [SPOT])
+            self.now = SPOT.time + 172801
             self.tab.tick()
             self.assertFalse(self.tab.visible)
             self.assertEqual(read_cache(path, SPOT.time), [])
