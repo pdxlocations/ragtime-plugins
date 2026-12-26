@@ -7,7 +7,7 @@ import math
 from ragtime_plugin import globus
 import webbrowser
 from ragtime_plugin import Plugin, ui, menu_item
-from . import VERSION, recent
+from . import VERSION, recent, signals
 from .charts import BASE, fetch_chart
 from . import next_maps
 from .map_view import MapView
@@ -29,6 +29,7 @@ class PropagationTab:
         self.plugin, self.fetch = plugin, fetch
         self.launch = launch or self._thread
         self.planner = Planner(self)
+        self.signals = signals.Signals(self)
         self.band = '20m'
         self.muf_graph = False
         self.selected_hour = self.forecast_grid = None
@@ -127,6 +128,8 @@ class PropagationTab:
                     ui.item('aurora','NOAA aurora',checked=self.planner.layer=='aurora'),
                     ui.item('drap','NOAA D-layer absorption',checked=self.planner.layer=='drap'),
                     ui.item('stations', 'Stations', checked=self.show_stations),
+                    ui.item('colour', 'Color by SNR', checked='colour' in self.signals.options,
+                            enabled=self.signals.allowed),
                     ui.item('mhz', 'MHz labels', checked=self.show_mhz),
                     ui.item('labels', 'Station labels', checked=self.show_labels),
                     ui.item('path', 'Selected path', checked=self.show_path),
@@ -238,15 +241,21 @@ class PropagationTab:
             newer = previous['located'] > station['seen'] and station['source'] != 'manual'
             known[call] = dict(previous if newer else station,
                                heard=max(previous['heard'] or 0, station['heard'] or 0) or None)
+        self.signals.merge(known)
         known.pop(self.plugin.call.upper(), None)
         return known
 
     def visible_stations(self):
         now = time.time()
         rows = sorted(self.known_stations().values(), key=lambda s: s['heard'] or s['seen'], reverse=True)
-        return [dict(s, colour=('#48df91' if now-s['heard'] < 900 else '#ffd166')
-                     if s['heard'] is not None else '#c2a5ff')
-                for s in rows[:500] if now-(s['heard'] or s['seen']) <= int(self.age)]
+        def marker(s):
+            if 'colour' in self.signals.options:
+                return signals.colour(s.get('snr'))
+            if s['heard'] is None:
+                return '#c2a5ff'
+            return '#48df91' if now-s['heard'] < 900 else '#ffd166'
+        return [dict(s, colour=marker(s)) for s in rows[:500]
+                if now-(s['heard'] or s['seen']) <= int(self.age)]
 
     def select_map(self, x, y):
         location = self.map_view.location(x, y)
@@ -314,6 +323,9 @@ class PropagationTab:
             overlay = self.plugin.path_overlay
             if overlay.path_error:
                 return 'Forecast unavailable · ' + overlay.path_error
+            measured = self.signals.summary()
+            if measured:
+                return measured + ' · KC2G model values above'
             return f'KC2G Next · SSB {self.planner.power:g} W · Isotropic · Residential noise · 3 kHz · 6 dB'
         chart = self.charts.get(self.kind)
         if self.kind in self.busy:
@@ -341,6 +353,7 @@ class PropagationTab:
                                  side=self.location_controls(), status=self.status(), canvas=ui.canvas(background='@face'))
         if self.kind in PAGES:
             self.planner.load()
+        self.signals.permission()
         if self.kind in CHARTS and (reopening or self.kind not in self.charts) and self.kind not in self.busy:
             self.refresh()
 
@@ -370,7 +383,7 @@ class PropagationTab:
             geometry = route_geometry(self.plugin.locator, overlay.remote)
             station = self.known_stations().get(overlay.call)
             detail = ''
-            if station:
+            if station and station['source'] != 'live':
                 detail = ('Last heard %d min ago' % max(0, (time.time()-station['heard'])/60)
                           if station['heard'] is not None else
                           {'manual': 'Entered grid', 'recent': 'Recent Work'}.get(station.get('source'), 'Globus selection') +
@@ -380,7 +393,9 @@ class PropagationTab:
                                     ' · '+detail if detail else ''))
         self.update()
 
-    def select_band(self, band):
+    def select_band(self, band, automatic=False):
+        if not automatic:
+            self.signals.options.discard('follow')
         if band != self.band:
             self.band = band
             if self.kind in ('bcr','pr'):
@@ -577,6 +592,10 @@ class PropagationTab:
     def control(self, tab, control, value, what):
         if tab != TAB:
             return
+        if control == 'layers' and value == 'colour':
+            control = 'signal-options'
+        if self.signals.control(control, value):
+            return
         if control == 'maps' and value in CHARTS:
             self.switch(value)
             return
@@ -665,6 +684,7 @@ class PropagationTab:
     def closed(self, tab):
         if tab == TAB:
             self.opened = False
+            self.signals.permission()
             self.alert = False
             self.map_view.drag = None
 
@@ -721,7 +741,13 @@ class PropagationTab:
             self.planner.paint(canvas)
             return
         station_note = 'Stations: %d · green <15 min · gold older · purple = no local reception time' % len(self.visible_stations())
-        texts = self.path_lines + [station_note]
+        if 'colour' in self.signals.options:
+            station_note = 'RX dB · green ≥0 · gold ≥−10 · red <−10 · grey unknown'
+        summary = self.signals.summary()
+        path_lines = self.path_lines
+        if summary and path_lines:
+            path_lines = [*path_lines[:-1], path_lines[-1].split(' · Last heard')[0]]
+        texts = path_lines + ([summary] if summary else []) + [station_note]
         lines = [(line, True) for line in self.banner_rows(texts[:1], True, canvas)]
         lines.extend((line, False) for line in self.banner_rows(texts[1:], False, canvas))
         banner = 24 + sum(24 if primary else 18 for _, primary in lines)

@@ -28,6 +28,8 @@ The plugin runs independently of Ragtime Prop.
 - Reference-segment reliability predictions on paths longer than 3000 km.
 - 24-hour path forecasts with selectable MUF and reliability graphs, a band grid, predicted
   contact windows, optional opening alerts and an on-demand NOAA outlook.
+- **Plan → Signals** for live SNR graphs, reception trends, band activity,
+  rig and session following and reception alerts with station read permission.
 - A multi-station band planner, adjustable model power and reliability threshold, greyline predictions,
   hourly segment trends and local path history.
 - WSPR and PSK Reporter observations, NOAA solar conditions and switchable

@@ -9,7 +9,7 @@ from . import feeds, forecast, next_maps
 from .kc2g import RANGES, display, reliability
 from .planning import Records, greyline, stamp, transition, trend
 
-PAGES = {'planner': 'Band planner', 'spots': 'Reports', 'history': 'History', 'solar': 'Solar'}
+PAGES = {'signals': 'Signals', 'planner': 'Band planner', 'spots': 'Reports', 'history': 'History', 'solar': 'Solar'}
 TAB = 'propagation'
 
 
@@ -72,6 +72,8 @@ class Planner:
     def toolbar(self, views):
         page = self.tab.kind
         items = [views, ui.menu('tools', PAGES[page], self.menu())]
+        if page == 'signals':
+            return items + self.tab.signals.controls()
         if page == 'planner':
             items.extend(
                 [
@@ -115,6 +117,8 @@ class Planner:
         o = self.plugin.path_overlay
         if control in ('tools', 'forecast-tools'):
             if value in PAGES:
+                if value == 'signals':
+                    self.tab.signals.focus = None
                 self.tab.switch(value)
             elif value == 'power':
 
@@ -323,6 +327,11 @@ class Planner:
             return 'prop-' + self.layer
 
     def status(self):
+        if self.tab.kind == 'signals':
+            live = self.tab.signals
+            if not live.allowed:
+                return 'Live data off · Recent Work remains available on maps'
+            return live.warning or 'Last 24h · Observed SNR · Select a station to compare with KC2G'
         if self.records.warning:
             return self.records.warning
         if self.tab.kind not in PAGES and self.tab.kind != 'forecast' and self.layer:
@@ -343,6 +352,9 @@ class Planner:
 
     def click(self, event):
         if event.what == 'down' and event.button == 'left':
+            if self.tab.kind == 'signals':
+                self.tab.signals.click(event)
+                return
             for top, bottom, name, grid in self.hits:
                 if top <= event.y < bottom and self.records.favorites.get(name) == grid:
                     self.plugin.path_overlay.selected(name, grid)
@@ -386,6 +398,9 @@ class Planner:
             label(12, 24, 'Enlarge the panel for this view.')
             return
         label(12, 22, PAGES[page], size=17, bold=True)
+        if page == 'signals':
+            self.tab.signals.paint(c,label,row)
+            return
         if page == 'solar':
             if 'solar' not in self.cache:
                 label(12, 56, message('solar'))

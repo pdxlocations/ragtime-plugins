@@ -1,7 +1,8 @@
 {
   "id": "ragtime-prop",
   "name": "Ragtime Prop",
-  "version": "0.4.6",
+  "version": "0.5.0",
+  "desk": "read",
   "api": 1,
   "app": 61698,
   "run": [

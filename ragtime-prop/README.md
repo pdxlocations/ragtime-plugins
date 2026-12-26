@@ -37,6 +37,50 @@ This uses your configured home grid and updates the selected path across
 the maps, Globus and Forecast. No callsign or favorite is required.
 Cancel leaves the previous selection unchanged.
 
+### Live reception and station controls
+
+In Ragtime open **Settings → Plugins → Ragtime Prop → Permissions** and
+enable **May read the station**. Open **Propagation → Plan → Signals**.
+This requires a host with `state.get`. Without permission or on an older
+host the maps, forecasts and local Recent Work lookup still work.
+
+Prop reads stations, rig, gear and session every 10 seconds while its tab
+is open. The station list is a snapshot. Short bursts between reads may be
+missed. Each callsign, band and reception second contributes at most one
+sample. A dash indicates missing data, including unreported SNR.
+
+- Select a station row to plot up to 24 hours of measured SNR. On a supported
+  band with a known grid, selection also requests a KC2G forecast and shows
+  current modeled BCR and operational MUF. The model time and reception time
+  can differ. These estimates use the configured model, not measured SNR.
+- **Δ30m** compares the latest reading with the earliest available reading
+  within the preceding 30 minutes on that band. Changes under 2 dB show a
+  level arrow. The graph leaves gaps longer than 30 minutes. The separate
+  Auto path reading and source come directly from Ragtime's gear section.
+- **By band** shows unique calls, median SNR across measured samples and
+  greatest grid-centre distance from the current home grid. Missing grids
+  do not contribute to distance.
+- **Options → Follow radio band** follows supported rig bands. Choosing a
+  band manually turns following off. **Follow session path** selects the
+  active peer once a grid is available. This can send the home and peer
+  grids to KC2G automatically. Neither option tunes or transmits.
+- **Layers → Color by SNR** uses green for 0 dB or better, gold down to
+  −10 dB, red below that and grey for missing readings. Switch it off for
+  age colors. The Signals options menu has the same toggle.
+- **Reception alerts** reports a Maidenhead field (first two grid letters)
+  newly heard on a band after an hour of absence in the collected data, or
+  an improvement of 6 dB or more since the previous same-band reading within
+  30 minutes. Initial snapshots are silent. Notifications are grouped and
+  limited to one per five minutes.
+
+Live history holds up to 5,000 samples for 24 hours in memory. **Save 24h
+locally** optionally retains calls, grid, frequency, band, SNR and UTC times
+in `signals.json` in Prop's data directory. Switching it off deletes the
+saved file. Old samples are pruned on load and while polling. Closing the
+tab or revoking permission stops polling and clears in-memory observations.
+Only the save option carries over on reopening. The existing Recent Work
+log and modeled path history are separate.
+
 ### Color maps
 
 Choose **Maps** in the toolbar. The **MUF** and **foF2** buttons also
