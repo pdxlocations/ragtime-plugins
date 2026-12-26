@@ -13,8 +13,10 @@ speaks that wire, with the standard library only:
 - Hands: `send(..., hands=True)` asks the stations that hear a message
   to answer with a Hand each (`raise_hand`), for matching and polls.
 - Globus: `globus_layer` draws marks on the globe (`globus` makes them),
-  `on_globus_click` and `on_globus_hover` hear the pointer there, and
-  `set_globus_menu` puts items on the globe's menu.
+  `globus_painted_layer` and `on_globus_paint` paint a layer of the
+  plugin's own frame by frame as the globe turns, `on_globus_click` and
+  `on_globus_hover` hear the pointer there, and `set_globus_menu` puts
+  items on the globe's menu.
 """
 
 from .plugin import (
@@ -46,7 +48,7 @@ from .tabs import Canvas, Key, Pointer, Theme, linear, radial
 from . import globus, ui
 from .fake import FakeClock, FakeRagtime, Sent, advance, hand_channel, pair, pump, start_session
 
-__version__ = "1.10.0"
+__version__ = "1.11.0"
 
 __all__ = [
     "API_VERSION",

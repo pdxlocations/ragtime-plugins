@@ -28,6 +28,7 @@ import sys
 import threading
 import time
 
+from .globus import GlobusCanvas
 from .tabs import Canvas, Key, Pointer, Theme
 
 API_VERSION = 1
@@ -57,6 +58,7 @@ INVALID_PARAMS = -32602
 NOT_STARTED = -32002
 API_NOT_SPOKEN = -32003
 WRONG_APP = -32004
+NOT_ALLOWED = -32005
 INTERNAL_ERROR = -32603
 
 
@@ -436,8 +438,9 @@ class Plugin:
     - `on_station(call, locator)`: this station's callsign or locator
       changed, or the locator reports go with (`report_locator`).
     - `on_limits(max_data)`: the most a message may hold changed, or
-      whether it may send sealed (`seals`), use Hands (`hands`) or set
-      the locator reports go with (`locator_override`).
+      whether it may send sealed (`seals`), use Hands (`hands`), set
+      the locator reports go with (`locator_override`) or read the
+      station (`desk_read`).
     - `on_theme(theme)`: Ragtime went light or dark (`Theme`, also
       `plugin.theme`). Every layer painted is asked for again after it.
     - `on_shutdown()`: Ragtime is stopping the plugin, or went away.
@@ -496,6 +499,7 @@ class Plugin:
         self.seals = False          # it may send sealed: hello's answer and limits say
         self.hands = False          # it may use Hands: hello's answer and limits say
         self.locator_override = False   # it may set the locator reports go with
+        self.desk_read = False      # it may read the station with get_state()
         self.report_locator = ""    # the locator reports go with for now, "" for the operator's own
         self._windows = {}          # Ragtime's message id -> Outgoing with a Hand window to come
         self._raised = {}           # (sender, round) -> RaisedHand not yet done
@@ -505,6 +509,7 @@ class Plugin:
         self.has_tabs = False       # this Ragtime shows plugins' tabs: hello's answer says
         self.has_cards = False      # and cards in chat (chat.card)
         self.has_globus = False     # and layers, clicks, hover and a menu on Globus
+        self.has_globus_paint = False   # and painted layers there
         self.theme = Theme()        # light or dark: hello's answer and theme.changed say
         self.open_tabs = set()      # tabs opened and not closed since
         self.plugin_dir = os.environ.get("RAGTIME_PLUGIN_DIR") or os.getcwd()
@@ -596,6 +601,12 @@ class Plugin:
         (a `GlobusClick`, `off` when it left), after
         `globus_listen(hover=True)`."""
         return self._register("globus_hover", fn)
+
+    def on_globus_paint(self, fn):
+        """fn(canvas): paint a frame of a painted layer on Globus
+        (`globus_painted_layer`) on a `globus.GlobusCanvas`, whose `layer`
+        says which."""
+        return self._register("globus_paint", fn)
 
     def on_globus_menu(self, fn):
         """fn(item, click): an item of `set_globus_menu` picked on the
@@ -816,6 +827,8 @@ class Plugin:
             self.stop()
         elif method == "tab.paint":
             self._paint(item)
+        elif method == "globus.paint":
+            self._globus_paint(item)
         else:
             self._reply(item["id"], error=(METHOD_NOT_FOUND, "no such method: %s" % method))
 
@@ -833,6 +846,19 @@ class Plugin:
                 return
         self._reply(item["id"], {"ops": canvas.ops})
 
+    def _globus_paint(self, item):
+        p = item.get("params") or {}
+        theme = Theme(p["theme"]) if isinstance(p.get("theme"), dict) else self.theme
+        canvas = GlobusCanvas(p, theme)
+        for fn in list(self._handlers.get("globus_paint", ())):
+            try:
+                fn(canvas)
+            except Exception as e:
+                self._report("globus paint", e)
+                self._reply(item["id"], error=(INTERNAL_ERROR, "paint failed: %r" % (e,)))
+                return
+        self._reply(item["id"], {"ops": canvas.ops})
+
     # --- hello ------------------------------------------------------------
 
     def _hello_answered(self, result):
@@ -845,10 +871,12 @@ class Plugin:
         self.seals = bool(result.get("seals", False))
         self.hands = bool(result.get("hands", False))
         self.locator_override = bool(result.get("locator_override", False))
+        self.desk_read = bool(result.get("desk_read", False))
         self.report_locator = result.get("report_locator", "") or ""
         self.has_tabs = bool(result.get("tabs", False))
         self.has_cards = bool(result.get("cards", False))
         self.has_globus = bool(result.get("globus", False))
+        self.has_globus_paint = bool(result.get("globus_paint", False))
         if isinstance(result.get("theme"), dict):
             self.theme = Theme(result["theme"])
         self.ready = True
@@ -877,6 +905,8 @@ class Plugin:
                 self.hands = bool(p.get("hands"))
             if "locator_override" in p:
                 self.locator_override = bool(p.get("locator_override"))
+            if "desk_read" in p:
+                self.desk_read = bool(p.get("desk_read"))
             self._fire("limits", self.max_data)
         elif method == "station":
             self.call = p.get("call", self.call)
@@ -1161,6 +1191,15 @@ class Plugin:
                   "clicks": bool(clicks)}
         self.request("globus.layer", params, on_result)
 
+    def globus_painted_layer(self, layer, title, fps=20, above=False, visible=True, on_result=None):
+        """A layer on Globus the plugin paints itself, frame by frame
+        (`on_globus_paint`): fps frames a second (1 to 30), and whenever
+        the globe moves. Above, it goes over Ragtime's own marks, as a sky;
+        else over the land and under them, as marks do."""
+        params = {"layer": layer, "title": title, "visible": bool(visible),
+                  "paint": {"fps": int(fps), "above": bool(above)}}
+        self.request("globus.layer", params, on_result)
+
     def globus_remove(self, layer):
         """Take a layer off the globe and out of the Layers list."""
         self.request("globus.remove", {"layer": layer})
@@ -1238,6 +1277,24 @@ class Plugin:
                 on_result(bool(result.get("set")), result.get("reason"))
 
         self.request("station.report_locator", {"locator": locator}, answered)
+
+    def get_state(self, sections=None, on_result=None, on_error=None):
+        """Read what the station shows (docs/PLUGINS.md, "Reading the
+        station"): a dict with each section asked for, of "station",
+        "link", "rig", "gear", "stations" and "ragchew" (all of them when
+        `sections` is None). Only with `desk_read`: "desk": "read" in
+        plugin.json and the operator's tick in its Permissions window;
+        otherwise `on_error` gets NOT_ALLOWED. It only reads."""
+
+        params = {}
+        if sections is not None:
+            params["sections"] = list(sections)
+
+        def answered(result):
+            if on_result is not None:
+                on_result(result if isinstance(result, dict) else {})
+
+        self.request("state.get", params, answered, on_error)
 
     def operator_active(self):
         """The operator used the plugin's own window."""

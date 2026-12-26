@@ -37,6 +37,7 @@ from .plugin import (
     NOT_STARTED,
     API_NOT_SPOKEN,
     WRONG_APP,
+    NOT_ALLOWED,
     HANDS_CHANNELS,
     HANDS_DELAY_MAX_S,
     HANDS_DELAY_MIN_S,
@@ -153,7 +154,9 @@ class FakeRagtime:
     manifest with "locator": true and the operator's May set the
     reporting locator would; what it set is `report_locator` ("" for the
     operator's own). `unrestricted=True` plays Unrestrict airtime ticked:
-    transport's budget says so."""
+    transport's budget says so. `desk_read=True` plays "desk": "read" and
+    May read the station ticked: state.get answers from `desk`, a dict of
+    sections (each section asked for and not in it comes back empty)."""
 
     SEAL_AFTER_S = 60
 
@@ -161,7 +164,8 @@ class FakeRagtime:
 
     def __init__(self, call="AG7EW", locator="CN85pm", app=None, clock=None, auto=True,
                  room_broadcast=229, room_session=4096, seals=False, hands=False, hands_here=True,
-                 hand_channels=40, locator_override=False, unrestricted=False):
+                 hand_channels=40, locator_override=False, unrestricted=False,
+                 desk_read=False, desk=None):
         self.call = call
         self.locator = locator
         self.app = app
@@ -194,6 +198,8 @@ class FakeRagtime:
         self.locator_override = locator_override
         self.report_locator = ""
         self.unrestricted = unrestricted
+        self.desk_read = desk_read
+        self.desk = dict(desk or {})
         self.hands_here = hands_here
         self.hand_channels = hand_channels
         self._lose = 0
@@ -347,6 +353,7 @@ class FakeRagtime:
             "session.request_call": self._request_call,
             "hands.raise": self._raise_hand,
             "station.report_locator": self._report_locator,
+            "state.get": self._state_get,
             "operator.active": self._operator_active,
         }.get(method)
         if handler is None and method.startswith("tab."):
@@ -376,10 +383,12 @@ class FakeRagtime:
             "seals": bool(self.seals),
             "hands": bool(self.hands),
             "locator_override": bool(self.locator_override),
+            "desk_read": bool(self.desk_read),
             "report_locator": self.report_locator,
             "tabs": True,
             "cards": True,
             "globus": True,
+            "globus_paint": True,
             "theme": self._theme_value(),
         })
         self.notify("transport", self.transport())
@@ -519,6 +528,8 @@ class FakeRagtime:
 
     def _globus_layer(self, rid, p):
         why = globus.check_layer(p)
+        if not why and "paint" in p:
+            p = dict(p, marks=[])
         if not why:
             others = [l for k, l in self.globus_layers.items() if k != p["layer"]]
             if p["layer"] not in self.globus_layers and len(self.globus_layers) >= globus.MAX_LAYERS:
@@ -669,6 +680,19 @@ class FakeRagtime:
             self.report_locator = tidy
             self._station_changed()
 
+    DESK_SECTIONS = ("station", "link", "rig", "gear", "stations", "ragchew")
+
+    def _state_get(self, rid, p):
+        asked = p.get("sections")
+        if asked is None:
+            asked = list(self.DESK_SECTIONS)
+        if not isinstance(asked, list) or any(a not in self.DESK_SECTIONS for a in asked):
+            return self._refuse(rid, "state.get", INVALID_PARAMS, "no such section")
+        if not self.desk_read:
+            return self._refuse(rid, "state.get", NOT_ALLOWED, "May read the station is unticked")
+        empty = lambda name: [] if name == "stations" else {}     # noqa: E731
+        self._answer(rid, {name: self.desk.get(name, empty(name)) for name in asked})
+
     def _operator_active(self, rid, p):
         self.active += 1
         self._answer(rid, {})
@@ -768,6 +792,31 @@ class FakeRagtime:
         answer = self.answers.pop(rid, None)
         assert answer is not None, "the plugin didn't answer the paint"
         assert "ops" in answer, "the paint failed: %r" % (answer,)
+        why = check_ops(answer["ops"])
+        assert why is None, why
+        return answer["ops"]
+
+    def globus_paint(self, layer, width=320, height=320, radius=140.0, right=(0.0, 1.0, 0.0), up=(0.0, 0.0, 1.0),
+                     out=(1.0, 0.0, 0.0), sun=(0.0, 0.0), pointer=None, held=False, ms=None, scale=1.0):
+        """Ask the plugin for a frame of its painted layer on Globus, as
+        Ragtime does as the globe turns: the globe radius pixels across,
+        turned so that `right`, `up` and `out` are the earth directions
+        pointing right, up and out of the screen; `pointer` (x, y) or None.
+        Returns the ops, checked as Ragtime checks them."""
+        assert layer in self.globus_layers, "no layer %r" % layer
+        assert "paint" in self.globus_layers[layer], "layer %r isn't painted" % layer
+        p = {"layer": layer, "width": width, "height": height, "scale": scale, "radius": radius,
+             "right": list(right), "up": list(up), "out": list(out),
+             "sun": {"lat": sun[0], "lon": sun[1]}, "held": bool(held),
+             "ms": int(self.clock.now * 1000) if ms is None else int(ms), "theme": self._theme_value()}
+        if pointer is not None:
+            p["pointer"] = {"x": pointer[0], "y": pointer[1]}
+        rid = self.request("globus.paint", p)
+        self.pump()
+        answer = self.answers.pop(rid, None)
+        assert answer is not None, "the plugin didn't answer the paint"
+        assert "ops" in answer, "the paint failed: %r" % (answer,)
+        assert len(answer["ops"]) <= globus.MAX_PAINT_OPS, "more than %d ops" % globus.MAX_PAINT_OPS
         why = check_ops(answer["ops"])
         assert why is None, why
         return answer["ops"]
@@ -1253,6 +1302,11 @@ class FakeRagtime:
             self.report_locator = ""
             self._station_changed()
 
+    def set_desk_read(self, may):
+        """The operator ticks or unticks May read the station."""
+        self.desk_read = bool(may)
+        self.notify("limits", self._limits_value())
+
     def set_unrestricted(self, unrestricted):
         """The operator ticks or unticks Unrestrict airtime."""
         self.unrestricted = bool(unrestricted)
@@ -1260,7 +1314,7 @@ class FakeRagtime:
 
     def _limits_value(self):
         return {"max_data": self.limits(), "seals": bool(self.seals), "hands": bool(self.hands),
-                "locator_override": bool(self.locator_override)}
+                "locator_override": bool(self.locator_override), "desk_read": bool(self.desk_read)}
 
     def start_session(self, partner, has_app=None):
         """A ragchew with `partner` starts. With `has_app` given, the

@@ -15,10 +15,25 @@ positive). The marks are dicts for `Plugin.globus_layer`:
 Anything a mark function takes as a place may be a locator string, a
 (lat, lon) pair or what `place` made. `check_layer` checks a layer as
 Ragtime does; FakeRagtime uses it.
+
+A painted layer (PLUGINS.md, "Painted layers") holds no marks: the plugin
+paints it itself, frame by frame, on a `GlobusCanvas`, which says how the
+globe lies in the window and where the pointer is:
+
+    plugin.globus_painted_layer("snow", "Snow", fps=24, above=True)
+
+    @plugin.on_globus_paint
+    def paint(sky):
+        x, y, z = sky.project(sky.vector(45.5, -122.6), alt=1.2)
+        if sky.shows(x, y, z):
+            sky.brush("#ffffff")
+            sky.ellipse(x - 2, y - 2, 4, 4)
 """
 
 import math
 import re
+
+from .tabs import Canvas
 
 MAX_LAYERS = 4
 MAX_MARKS = 500
@@ -31,6 +46,8 @@ MAX_POINTS = 64
 SIZE_MIN, SIZE_MAX = 3, 12
 WIDTH_MIN, WIDTH_MAX = 1, 4
 RING_KM_MIN, RING_KM_MAX = 1, 20000
+PAINT_FPS_MIN, PAINT_FPS_MAX, PAINT_FPS = 1, 30, 20
+MAX_PAINT_OPS = 20000          # in one frame of a painted layer
 
 _LAYER_ID = re.compile(r"^[A-Za-z0-9._:-]{1,32}$")
 _LOCATOR = re.compile(r"^[A-Ra-r]{2}([0-9]{2}([A-Xa-x]{2})?)?$")
@@ -210,6 +227,19 @@ def check_layer(p):
     for key in ("visible", "clicks"):
         if key in p and not isinstance(p[key], bool):
             return "%s must be true or false" % key
+    if "paint" in p:
+        paint = p["paint"]
+        if not isinstance(paint, dict):
+            return "paint must be an object"
+        fps = paint.get("fps", PAINT_FPS)
+        if isinstance(fps, bool) or not isinstance(fps, (int, float)) or fps != int(fps) or \
+                not PAINT_FPS_MIN <= fps <= PAINT_FPS_MAX:
+            return "paint's fps must be a whole number from 1 to 30"
+        if "above" in paint and not isinstance(paint["above"], bool):
+            return "paint's above must be true or false"
+        if p.get("marks", []) != []:
+            return "a painted layer has no marks"
+        return None
     marks = p.get("marks")
     if not isinstance(marks, list):
         return "marks must be an array"
@@ -227,3 +257,85 @@ def check_layer(p):
 def places_in(marks):
     """How many places marks count against MAX_PLACES."""
     return sum(_places(m) for m in marks)
+
+
+def vector(lat, lon):
+    """The earth direction of a place, as Ragtime's globe has it: x towards
+    0 N 0 E, y towards 0 N 90 E, z towards the North Pole."""
+    la, lo = math.radians(lat), math.radians(lon)
+    return (math.cos(la) * math.cos(lo), math.cos(la) * math.sin(lo), math.sin(la))
+
+
+def latlon(v):
+    """The place an earth direction points to, (lat, lon) in degrees."""
+    x, y, z = v
+    return (math.degrees(math.atan2(z, math.hypot(x, y))), math.degrees(math.atan2(y, x)))
+
+
+class GlobusCanvas(Canvas):
+    """One frame of a painted layer on Globus, in the window's pixels from
+    its top left, as Ragtime asked for it (`globus.paint`).
+
+    `layer` names the layer. The globe is centred in the window (`cx`,
+    `cy`), `radius` pixels across from its middle to its rim. `right`,
+    `up` and `out` are the earth directions pointing right, up and out of
+    the screen (see `vector`); `sun` is where the sun is overhead, (lat,
+    lon); `pointer` is (x, y) while the pointer is over the window, else
+    None, and `held` says the globe is held by the mouse; `ms` is when, by
+    a clock that only goes forward. Ragtime asks again whenever the globe
+    moves, so a frame always fits the globe it is drawn on.
+    """
+
+    def __init__(self, p, theme=None):
+        p = p if isinstance(p, dict) else {}
+        Canvas.__init__(self, "", p.get("layer", ""), p.get("width", 0), p.get("height", 0),
+                        p.get("scale", 1.0), theme)
+        self.radius = float(p.get("radius", 0.0))
+        self.cx = self.width / 2.0
+        self.cy = self.height / 2.0
+        self.right = tuple(float(v) for v in p.get("right", (0.0, 1.0, 0.0)))
+        self.up = tuple(float(v) for v in p.get("up", (0.0, 0.0, 1.0)))
+        self.out = tuple(float(v) for v in p.get("out", (1.0, 0.0, 0.0)))
+        sun = p.get("sun") if isinstance(p.get("sun"), dict) else {}
+        self.sun = (float(sun.get("lat", 0.0)), float(sun.get("lon", 0.0)))
+        pointer = p.get("pointer")
+        self.pointer = (float(pointer["x"]), float(pointer["y"])) if isinstance(pointer, dict) else None
+        self.held = bool(p.get("held", False))
+        self.ms = int(p.get("ms", 0))
+
+    vector = staticmethod(vector)
+    latlon = staticmethod(latlon)
+
+    def to_view(self, v):
+        """An earth direction in the screen's axes: (x right, y up, z out),
+        in units of the globe's radius."""
+        r, u, o = self.right, self.up, self.out
+        return (r[0] * v[0] + r[1] * v[1] + r[2] * v[2],
+                u[0] * v[0] + u[1] * v[1] + u[2] * v[2],
+                o[0] * v[0] + o[1] * v[1] + o[2] * v[2])
+
+    def to_earth(self, w):
+        """The screen's axes back to an earth direction."""
+        r, u, o = self.right, self.up, self.out
+        return (r[0] * w[0] + u[0] * w[1] + o[0] * w[2],
+                r[1] * w[0] + u[1] * w[1] + o[1] * w[2],
+                r[2] * w[0] + u[2] * w[1] + o[2] * w[2])
+
+    def on_screen(self, w):
+        """A point in the screen's axes (units of the radius) in pixels,
+        (x, y, z): z out of the screen, still in units of the radius."""
+        return (self.cx + w[0] * self.radius, self.cy - w[1] * self.radius, w[2])
+
+    def project(self, v, alt=1.0):
+        """Where an earth direction is drawn alt radii from the earth's
+        middle (1 on the ground): (x, y, z) in pixels, z as on_screen's."""
+        w = self.to_view(v)
+        return self.on_screen((w[0] * alt, w[1] * alt, w[2] * alt))
+
+    def shows(self, x, y, z):
+        """Whether a point drawn at (x, y) with z from on_screen or project
+        is in sight: on the near side, or behind but out past the rim."""
+        if z >= 0.0:
+            return True
+        dx, dy = x - self.cx, y - self.cy
+        return dx * dx + dy * dy > self.radius * self.radius
