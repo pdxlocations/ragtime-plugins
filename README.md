@@ -3,17 +3,23 @@
 Plugins for [Ragtime](https://github.com/baitisj/ragtime), maintained by
 [pdxlocations](https://github.com/pdxlocations).
 
+All screenshots use mock data.
+
 ## Ragtime Lightning
 
 [Ragtime Lightning](ragtime-lightning/README.md) shows NOAA lightning density
 on Globus. Toggle it in **Layers** and hover over a dot for the observation time.
 It opens no tab. Build with `cd ragtime-lightning && python3 scripts/build.py`.
 
+![Lightning density on Globus with colored markers across the Americas and nearby oceans](ragtime-lightning/docs/screenshots/lightning.png)
+
 ## Ragtime Spots
 
 [Ragtime Spots](ragtime-spots/README.md) adds a **Spots** tab for
 worldwide PSK Reporter activity. Filter by time, band, callsign or grid,
 check who heard your station and inspect reported paths on Globus.
+
+![Ten DATA2G reports with sender and receiver grids, USB dial frequencies, SNR and distances](ragtime-spots/docs/screenshots/spots.png)
 
 Build both installable ZIPs with `cd ragtime-spots && python3 scripts/build.py`.
 The plugin runs independently of Ragtime Prop.
@@ -36,6 +42,8 @@ The plugin runs independently of Ragtime Prop.
   aurora and D-region absorption layers.
 - Station overlays, age filters and layer controls.
 - **Ragtime Prop → Show path forecast** in station and Recent work right-click menus.
+
+![MUF map with a 20 m path across North America and station markers](ragtime-prop/docs/screenshots/map.png)
 
 The plugin uses Ragtime's existing plugin API; it requires no host changes.
 Prop reads the local Ragtime path log to populate station markers and

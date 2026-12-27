@@ -5,6 +5,10 @@ path forecasts from [KC2G Next](https://prop.kc2g.com/next/). It renders
 the published model grids locally using the existing Ragtime plugin API.
 Internet access is required.
 
+![MUF map with a 20 m path across North America and station markers](docs/screenshots/map.png)
+
+*The map, Signals view and forecast below use mock data.*
+
 ## Install from this checkout
 
 Requires Python 3.10+ with pip and a Ragtime build supporting native plugin
@@ -38,6 +42,8 @@ the maps, Globus and Forecast. No callsign or favorite is required.
 Cancel leaves the previous selection unchanged.
 
 ### Live reception and station controls
+
+![Signals table and an hour of received SNR for K1BBB alongside a KC2G forecast](docs/screenshots/signals.png)
 
 In Ragtime open **Settings → Plugins → Ragtime Prop → Permissions** and
 enable **May read the station**. Open **Propagation → Plan → Signals**.
@@ -136,6 +142,8 @@ Read the upstream explanation for measurement age and uncertainty. The
 plugin does not transmit, tune the radio, or exchange charts over the air.
 
 ## 24-hour forecast
+
+![24-hour forecast with 20 m reliability and MUF probability above the hourly band grid](docs/screenshots/forecast.png)
 
 Enter a destination with **Grid…** or select one on a map or in Globus, then
 choose **Forecast**. [KC2G Next](https://prop.kc2g.com/next/) supplies

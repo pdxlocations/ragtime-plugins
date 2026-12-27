@@ -5,6 +5,10 @@ open **Layers** to toggle **Lightning**. The layer title shows the map time
 in UTC. Hover over a dot for its density category and timestamp. No tab,
 radio controls or station information are needed.
 
+![Lightning density on Globus with colored markers across the Americas and nearby oceans](docs/screenshots/lightning.png)
+
+*Mock lightning density. Each dot represents a region.*
+
 | Dot | Relative lightning density |
 | --- | --- |
 | Yellow | Light |

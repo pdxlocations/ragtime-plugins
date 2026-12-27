@@ -4,6 +4,10 @@ Browse worldwide DATA2G receptions from [PSK Reporter](https://pskreporter.info)
 in Ragtime’s **Spots** tab. A row means that RX reported hearing TX at the given
 time. It cannot confirm a two-way contact or that a station is still on the air.
 
+![Ten DATA2G reports with sender and receiver grids, USB dial frequencies, SNR and distances](docs/screenshots/spots.png)
+
+*Mock reports. The highlighted row shows the USB dial frequency, with the reported signal frequency below the table.*
+
 ## Install
 
 Run `python3 scripts/build.py` in this directory from the full repository.
